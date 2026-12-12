@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101113">
+  <title>Aidio · Listening studio</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header><a href="./">aidio<span>.</span></a><span>LISTENING STUDIO</span></header>
+    <section class="intro">
+      <h1>Listen closer<span>.</span></h1>
+      <p>Play a track, explore what’s happening by timestamp, and share the analysis with Sammy.</p>
+      <label class="upload"><input id="file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm"><strong>Choose an audio file</strong><small>or drop it here · analysis runs on this device</small></label>
+      <p id="status" role="status"></p>
+      <progress id="progress" max="1" hidden aria-label="Analysis progress"></progress>
+    </section>
+    <section id="player" class="panel" hidden>
+      <h2 id="track">Track</h2>
+      <audio id="audio" controls preload="metadata"></audio>
+      <label class="seek" for="seek">Analysis timeline <output id="position">0:00</output></label>
+      <div class="wave"><canvas id="wave" width="1300" height="150" aria-hidden="true"></canvas><input id="seek" type="range" min="0" max="1" step=".01" value="0"></div>
+      <p id="now"></p>
+    </section>
+    <div id="results" hidden>
+      <section class="metrics" aria-label="Track estimates">
+        <div><small>Tempo candidate</small><strong id="tempo"></strong></div>
+        <div><small>Key candidate</small><strong id="key"></strong></div>
+        <div><small>Track RMS</small><strong id="level"></strong></div>
+        <div><small>Spectral centroid</small><strong id="centroid"></strong></div>
+      </section>
+      <div class="detail">
+        <section class="panel"><h2>Sections</h2><p>Seek to an estimated change in the track.</p><ol id="sections"></ol></section>
+        <section class="panel"><h2>Spectral balance</h2><p>Share of energy across frequency bands.</p><div id="bands"></div></section>
+      </div>
+      <section class="panel handoff">
+        <h2>Share with Sammy</h2>
+        <p>Copy the current listening context, or attach a report in Sammy’s chat to discuss the whole track.</p>
+        <div class="actions">
+          <button id="copy">Copy current moment</button>
+          <button id="brief">Download listening brief</button>
+          <button id="json">Download detailed JSON</button>
+        </div>
+        <p id="copied" role="status"></p>
+        <details><summary>How to read the estimates</summary><ul id="methods"></ul></details>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
