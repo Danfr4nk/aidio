@@ -52,7 +52,7 @@ export function renderListeningMap(report, data) {
   label(report.fileName, LEFT, 85, TEXT, 37, MAP_WIDTH);
   label(stamp(duration) + '  ·  ' + duration.toFixed(1) + ' s  ·  '
     + (tempo === null ? 'Tempo unclear' : report.musicalTime.status === 'ambiguous' ? 'Tempo ambiguous' : tempo.toFixed(1) + ' BPM (est.)') + '  ·  '
-    + (report.tonal.keyStatus === 'candidate' ? report.tonal.keyCandidates[0].label + ' (est.)' : 'Key unclear'), LEFT, 118, MUTED, 20);
+    + (report.keyEstimate.status === 'candidate' ? report.keyEstimate.candidate + ' (est.)' : 'Key unclear'), LEFT, 118, MUTED, 20);
 
   ctx.fillStyle = '#181a1e';
   ctx.fillRect(LEFT, 153, MAP_WIDTH, 137);

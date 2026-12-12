@@ -1,3 +1,4 @@
+import {describeKeyEstimate} from './key-estimate.js';
 import {detectRepeats} from './form.js';
 
 const round = (value, places = 3) => Number(value.toFixed(places));
@@ -158,18 +159,25 @@ function sectionEvents(sections, stats, report, time) {
     const previous = stats[i - 1];
     const location = {seconds: section.startSeconds, bar: section.bar, beatInBar: section.beatInBar, sectionId: section.id};
     const events = [];
-    const sectionDeficitDb = round(loudest - current.rmsDbfs, 2);
-    if (i > 0 && i < sections.length - 1 && sectionDeficitDb >= 6) {
-      events.push({
-        ...location, ...range(section.startSeconds, section.endSeconds, time), type: 'breakdown',
-        evidence: {rmsDbfs: current.rmsDbfs, loudestSectionRmsDbfs: loudest, sectionDeficitDb},
-      });
-    }
     if (!previous) return events;
     const rmsJumpDb = round(current.rmsDbfs - previous.rmsDbfs, 2);
     const lowBandBeforeShare = previous.bandEnergy[0] + previous.bandEnergy[1];
     const lowBandAfterShare = current.bandEnergy[0] + current.bandEnergy[1];
     const lowBandSurge = lowBandAfterShare - lowBandBeforeShare;
+    const sectionDeficitDb = round(loudest - current.rmsDbfs, 2);
+    const rmsFallDb = -rmsJumpDb;
+    const lowBandLoss = -lowBandSurge;
+    if (i < sections.length - 1 && sectionDeficitDb >= 6
+      && (rmsFallDb >= RMS_DELTA_DB || lowBandLoss >= .25 - 1e-9)) {
+      events.push({
+        ...location, ...range(section.startSeconds, section.endSeconds, time), type: 'breakdown',
+        evidence: {
+          rmsDbfs: current.rmsDbfs, loudestSectionRmsDbfs: loudest, sectionDeficitDb,
+          beforeRmsDbfs: previous.rmsDbfs, afterRmsDbfs: current.rmsDbfs, rmsFallDb,
+          lowBandUpperHz: 250, lowBandBeforeShare, lowBandAfterShare, lowBandLoss,
+        },
+      });
+    }
     // The v1 section detector has already gated every noninitial boundary on high novelty.
     if (section.boundaryNovelty > 0 && (lowBandSurge >= .25 - 1e-9 || rmsJumpDb >= RMS_DELTA_DB)) {
       events.push({
@@ -290,6 +298,7 @@ export function listeningAnalysis(report, rawNotes, harmony, tonal, channelLevel
     musicalTime: time,
     events,
     tonal: {...tonal, chords},
+    keyEstimate: describeKeyEstimate(tonal, report.harmony),
     form: {
       repeatGroups: groups,
       method: 'Candidate repeat pairs compare duration, ordered chroma and band balance across eight points per region. A repeat match does not identify a verse or chorus.',
@@ -304,7 +313,7 @@ export function listeningAnalysis(report, rawNotes, harmony, tonal, channelLevel
     listeningMethods: {
       sections: 'Legacy start/end and section statistics are unchanged. startSeconds/endSeconds retain the detected boundaries when tempo is ambiguous. Otherwise they may snap to the estimated four-beat grid. The downbeat is assumed. Snapped statistics are weighted by the overlap with legacy measurement windows.',
       phrases: 'Four-bar grid, with section endpoints used for short sections or ambiguous tempo. The first entry establishes a baseline. Later entries omit unchanged phrases. Centroid changes require 10 Hz and 10%; RMS changes require 3 dB. A named chord must occupy at least 30% of the phrase with a positive template margin of 0.025 or more. Band changes require a twofold ratio and at least 1% share on one side to appear in the phrase log.',
-      events: 'Silence requires all channels at or below −50 dBFS for at least 1.5 seconds after audio begins. Separate onset gaps of at least 1.5 seconds may contain sustained sound. Band changes need a twofold ratio. A null ratio means the smaller share is zero.',
+      events: 'Silence requires all channels at or below −50 dBFS for at least 1.5 seconds after audio begins. Separate onset gaps of at least 1.5 seconds may contain sustained sound. Breakdowns need a deficit of at least 6 dB from the loudest region and a local fall of at least 3 dB RMS or 25 percentage points of energy share below 250 Hz. Band changes need a twofold ratio. A null ratio means the smaller share is zero.',
       melody: 'YIN-style pitch over approximately 2048 source samples every 512 samples, with a −50 dBFS gate and minimum confidence 0.6.',
     },
   };

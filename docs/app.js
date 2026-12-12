@@ -146,9 +146,11 @@ function sync() {
 }
 
 function render() {
-  const {tonal, signal, spectrum, sections, methods, musicalTime} = report;
+  const {keyEstimate, signal, spectrum, sections, methods, musicalTime} = report;
   $('tempo').textContent = musicalTime.bpm === null ? 'Unclear' : musicalTime.status === 'ambiguous' ? 'Ambiguous' : musicalTime.bpm.toFixed(1) + ' BPM';
-  $('key').textContent = tonal.keyStatus === 'ambiguous' ? 'Ambiguous' : tonal.keyCandidates[0]?.label ?? 'Unclear';
+  $('key').textContent = keyEstimate.status === 'ambiguous' ? 'Ambiguous' : keyEstimate.candidate ?? 'Unclear';
+  $('key-source').textContent = keyEstimate.comparison === 'disagree'
+    ? 'Legacy chroma favors ' + keyEstimate.comparisonCandidates[0].label : '';
   $('level').textContent = signal.rmsDbfs + ' dBFS';
   $('centroid').textContent = spectrum.meanCentroidHz + ' Hz';
   $('sections').replaceChildren(...sections.map(section => {
@@ -181,16 +183,19 @@ function render() {
 }
 
 function brief(includeSections) {
-  const {fileName, durationSeconds, rhythm, tonal, musicalTime, sections, events, form} = report;
+  const {fileName, durationSeconds, rhythm, tonal, musicalTime, sections, events, form, keyEstimate} = report;
   const tempo = rhythm.candidates.map(item => item.bpm + ' BPM (' + item.periodicity + ')').join(', ');
-  const keys = tonal.keyCandidates.map(item => item.label + ' (' + item.correlation + ')').join(', ');
+  const keys = keyEstimate.primaryCandidates.map(item => item.label + ' (' + item.correlation + ')').join(', ');
   const time = audio.currentTime;
   const formatTime = seconds => seconds.toFixed(2) + ' s';
   const lines = [
     '# Listening brief for Sammy', '',
     'Track: ' + JSON.stringify(fileName) + ' · ' + durationSeconds + ' s',
     'Tempo ' + musicalTime.status + '. Candidates (periodicity): ' + (tempo || 'unavailable') + '. Any bar grid uses an assumed downbeat.',
-    'Key ' + tonal.keyStatus + '. Candidates (correlation): ' + (keys || 'unavailable') + '.',
+    'Key ' + keyEstimate.status + ' from register-balanced analysis. Candidates (correlation): ' + (keys || 'unavailable') + '.',
+    ...(keyEstimate.comparison === 'disagree' ? [
+      'Legacy power-weighted chroma favors ' + keyEstimate.comparisonCandidates[0].label + ' (comparison only).',
+    ] : []),
   ];
   if (!includeSections) lines.push('', 'Playback position: ' + formatTime(time) + ' (' + stamp(time) + '). ' + $('now').textContent);
   function overlaps(start, end) {
@@ -207,7 +212,9 @@ function brief(includeSections) {
           + (e.lowBandAfterShare * 100).toFixed(0) + '%, RMS ' + e.beforeRmsDbfs + ' → ' + e.afterRmsDbfs + ' dBFS'
         : event.type === 'silence_gap'
           ? 'Quiet for ' + e.gapDurationSeconds + ' s, maximum RMS ' + e.maxRmsDbfs + ' dBFS'
-          : 'Region RMS ' + e.sectionDeficitDb + ' dB below the loudest region';
+          : 'Local RMS ' + e.beforeRmsDbfs + ' → ' + e.afterRmsDbfs + ' dBFS, below-250 Hz share '
+            + (e.lowBandBeforeShare * 100).toFixed(0) + '% → ' + (e.lowBandAfterShare * 100).toFixed(0)
+            + '%, ' + e.sectionDeficitDb + ' dB below the loudest region';
       lines.push('- ' + formatTime(event.seconds) + ' · ' + measure + '.');
     }
   }
