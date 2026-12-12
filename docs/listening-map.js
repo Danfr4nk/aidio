@@ -51,8 +51,8 @@ export function renderListeningMap(report, data) {
   label('aidio.  /  LISTENING MAP', LEFT, 39, LIME, 18);
   label(report.fileName, LEFT, 85, TEXT, 37, MAP_WIDTH);
   label(stamp(duration) + '  ·  ' + duration.toFixed(1) + ' s  ·  '
-    + (tempo === null ? 'Tempo unclear' : tempo.toFixed(1) + ' BPM') + '  ·  '
-    + (report.harmony.keyCandidates[0]?.label ?? 'Key unclear'), LEFT, 118, MUTED, 20);
+    + (tempo === null ? 'Tempo unclear' : report.musicalTime.status === 'ambiguous' ? 'Tempo ambiguous' : tempo.toFixed(1) + ' BPM (est.)') + '  ·  '
+    + (report.tonal.keyStatus === 'candidate' ? report.tonal.keyCandidates[0].label + ' (est.)' : 'Key unclear'), LEFT, 118, MUTED, 20);
 
   ctx.fillStyle = '#181a1e';
   ctx.fillRect(LEFT, 153, MAP_WIDTH, 137);
@@ -89,9 +89,9 @@ export function renderListeningMap(report, data) {
   const plotRight = LEFT + MAP_WIDTH;
   line(LEFT, 621, plotRight, 621, '#555a5d');
   line(LEFT, 659, plotRight, 659, '#555a5d');
-  label('BARS', 36, 644, MUTED, 15);
+  label('EST. BARS', 36, 644, MUTED, 15);
   label('SECONDS', 36, 681, MUTED, 15);
-  if (bars.barLengthSeconds) {
+  if (bars.barLengthSeconds && bars.status !== 'ambiguous') {
     const total = Math.max(1, Math.ceil((duration - bars.firstBeatOffsetSeconds) / bars.barLengthSeconds));
     const step = Math.max(1, Math.ceil(total / 18));
     for (let index = 0; index < total; index++) {
@@ -100,7 +100,7 @@ export function renderListeningMap(report, data) {
       line(at, 621, at, 621 + (index % step === 0 ? 9 : 4), LIME);
       if (index % step === 0) label(String(index + 1), Math.min(at + 3, plotRight - 30), 646, LIME, 15);
     }
-  } else label('Beat grid unavailable', LEFT + 6, 646, MUTED, 15);
+  } else label(bars.status === 'ambiguous' ? 'Beat grid ambiguous' : 'Beat grid unavailable', LEFT + 6, 646, MUTED, 15);
   const target = duration / 12;
   const exponent = 10 ** Math.floor(Math.log10(target));
   const step = [1, 2, 5, 10].find(n => n * exponent >= target) * exponent;
@@ -113,7 +113,7 @@ export function renderListeningMap(report, data) {
   label('PINS', 36, 845, MUTED, 15);
   const eventRows = Array(4).fill(LEFT - 10);
   const grouped = new Map();
-  for (const event of report.events) {
+  for (const event of report.events.filter(item => !['entry', 'exit', 'onset_gap'].includes(item.type))) {
     const key = event.seconds + ':' + event.type;
     const entry = grouped.get(key);
     if (entry) entry.count++;

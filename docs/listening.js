@@ -1,3 +1,5 @@
+import {detectRepeats} from './form.js';
+
 const round = (value, places = 3) => Number(value.toFixed(places));
 const QUIET_DBFS = -50;
 const RMS_DELTA_DB = 3;
@@ -38,9 +40,14 @@ function makeMusicalTime(rhythm, duration) {
   }
   if (offset !== null && bpm && 60 / bpm - offset < .015) offset = 0;
   const beatsPerBar = 4;
+  const top = rhythm.candidates[0], alternative = rhythm.candidates[1];
+  const ambiguous = Boolean(top && alternative && top.periodicity - alternative.periodicity < .06
+    && Math.abs(1 - alternative.bpm / top.bpm) > .08);
+  const status = bpm === null ? 'unavailable' : ambiguous ? 'ambiguous' : 'estimated';
   return {
     bpm: bpm === null ? null : round(bpm, 3),
-    beatsPerBar,
+    beatsPerBar, status, downbeatStatus: bpm === null ? 'unavailable' : 'assumed',
+    candidates: rhythm.candidates,
     barLengthSeconds: bpm === null ? null : round(60 / bpm * beatsPerBar, 6),
     firstBeatOffsetSeconds: offset === null ? null : round(Math.min(offset, duration), 6),
     meterAssumption: 'Four beats per bar. Beat timestamps alone do not establish meter or downbeats. The first beat is treated as the first downbeat.',
@@ -105,14 +112,14 @@ function bandChanges(previous, current, edges, minimumShare = 0) {
   });
 }
 
-function silenceEvents(report, time) {
+function silenceEvents(report, time, channelLevels) {
   const frames = report.frames;
-  const started = frames.findIndex(frame => frame.rmsDbfs > QUIET_DBFS);
+  const started = channelLevels.findIndex(level => level > QUIET_DBFS);
   if (started < 0) return [];
   const quiet = [];
   let startIndex = -1;
   for (let i = started; i <= frames.length; i++) {
-    if (i < frames.length && frames[i].rmsDbfs <= QUIET_DBFS) {
+    if (i < frames.length && channelLevels[i] <= QUIET_DBFS) {
       if (startIndex < 0) startIndex = i;
       continue;
     }
@@ -120,7 +127,7 @@ function silenceEvents(report, time) {
     const start = frames[startIndex].time, end = frames[i]?.time ?? report.durationSeconds;
     if (end - start >= 1.5) {
       let maxRms = -120;
-      for (let j = startIndex; j < i; j++) maxRms = Math.max(maxRms, frames[j].rmsDbfs);
+      for (let j = startIndex; j < i; j++) maxRms = Math.max(maxRms, channelLevels[j]);
       quiet.push({start, end, maxRms});
     }
     startIndex = -1;
@@ -137,7 +144,7 @@ function silenceEvents(report, time) {
     while (quietIndex < quiet.length && quiet[quietIndex].end < start - .1) quietIndex++;
     if (quiet[quietIndex]?.start <= end + .1) continue;
     gaps.push({
-      type: 'silence_gap', ...range(start, end, time),
+      type: 'onset_gap', ...range(start, end, time),
       evidence: {gapDurationSeconds: round(end - start), precedingOnsetSeconds: start, followingOnsetSeconds: end},
     });
   }
@@ -152,7 +159,7 @@ function sectionEvents(sections, stats, report, time) {
     const location = {seconds: section.startSeconds, bar: section.bar, beatInBar: section.beatInBar, sectionId: section.id};
     const events = [];
     const sectionDeficitDb = round(loudest - current.rmsDbfs, 2);
-    if (sectionDeficitDb >= 6) {
+    if (i > 0 && i < sections.length - 1 && sectionDeficitDb >= 6) {
       events.push({
         ...location, ...range(section.startSeconds, section.endSeconds, time), type: 'breakdown',
         evidence: {rmsDbfs: current.rmsDbfs, loudestSectionRmsDbfs: loudest, sectionDeficitDb},
@@ -181,7 +188,7 @@ function sectionEvents(sections, stats, report, time) {
 }
 
 function phrases(sections, duration, time) {
-  if (!time.barLengthSeconds) {
+  if (!time.barLengthSeconds || time.status === 'ambiguous') {
     return sections.map(section => ({start: section.startSeconds, end: section.endSeconds, boundarySource: 'section'}));
   }
   const span = time.barLengthSeconds * 4;
@@ -204,26 +211,29 @@ function phrases(sections, duration, time) {
   }));
 }
 
-function deltaLog(report, sections, time, events, notes, harmony) {
+function deltaLog(report, sections, time, notes, harmony, chords) {
   const log = [];
   let previous;
-  let noteIndex = 0, eventIndex = 0;
+  let noteIndex = 0, chordIndex = 0;
   for (const {start, end, boundarySource} of phrases(sections, report.durationSeconds, time)) {
     const current = aggregate(report.windows, start, end, harmony);
     while (notes[noteIndex]?.endSeconds <= start) noteIndex++;
-    const lead = notes[noteIndex]?.startSeconds < end;
-    const chord = current.chord?.score >= .5 ? current.chord.label : null;
-    const changes = [];
-    const elements = {entry: new Set(), exit: new Set()};
-    while (eventIndex < events.length && events[eventIndex].seconds < round(end)) {
-      const event = events[eventIndex++];
-      if (elements[event.type] && Math.max(event.evidence.beforeShare, event.evidence.afterShare) >= BAND_SHARE_FLOOR) {
-        elements[event.type].add(event.band);
+    const pitched = notes[noteIndex]?.startSeconds < end;
+    while (chords[chordIndex]?.endSeconds <= start) chordIndex++;
+    const chordDurations = new Map();
+    for (let i = chordIndex; chords[i]?.startSeconds < end; i++) {
+      const item = chords[i];
+      if (item.chord && item.margin >= .025) {
+        const overlap = Math.min(end, item.endSeconds) - Math.max(start, item.startSeconds);
+        chordDurations.set(item.chord, (chordDurations.get(item.chord) ?? 0) + overlap);
       }
     }
+    const ranked = [...chordDurations].sort((a, b) => b[1] - a[1]);
+    const chord = ranked[0]?.[1] >= (end - start) * .3 ? ranked[0][0] : null;
+    const changes = [];
     if (!previous) {
       changes.push('Opening RMS ' + current.rmsDbfs + ' dBFS', 'centroid ' + current.centroidHz + ' Hz',
-        chord ? 'harmony ' + chord : 'harmony unclear', lead ? 'lead present' : 'lead absent');
+        chord ? 'harmony ' + chord : 'harmony unclear', pitched ? 'predominant pitch detected' : 'no predominant pitch detected');
     } else {
       const rms = round(current.rmsDbfs - previous.rmsDbfs, 2);
       if (Math.abs(rms) >= RMS_DELTA_DB) changes.push('RMS ' + (rms > 0 ? '+' : '') + rms + ' dB');
@@ -232,23 +242,23 @@ function deltaLog(report, sections, time, events, notes, harmony) {
         changes.push('centroid ' + (centroid > 0 ? 'rose' : 'fell') + ' to ' + current.centroidHz + ' Hz');
       }
       if (chord !== previous.chordLabel) changes.push(chord ? 'harmony changed to ' + chord : 'harmony unclear');
-      if (lead !== previous.lead) changes.push(lead ? 'lead present' : 'lead absent');
+      if (pitched !== previous.pitched) changes.push(pitched ? 'predominant pitch detected' : 'no predominant pitch detected');
       for (const change of bandChanges(previous.bandEnergy, current.bandEnergy, report.spectrum.bandEdgesHz, BAND_SHARE_FLOOR)) {
-        elements[change.type].add(change.band);
+        const {beforeShare, afterShare} = change.evidence;
+        if (Math.abs(afterShare - beforeShare) < .04) continue;
+        changes.push(change.band + ' energy share ' + round(beforeShare * 100, 1) + '% → ' + round(afterShare * 100, 1) + '%');
       }
     }
-    if (elements.entry.size) changes.push([...elements.entry].join(', ') + ' entered');
-    if (elements.exit.size) changes.push([...elements.exit].join(', ') + ' left');
     if (changes.length) log.push({...range(start, end, time), boundarySource, description: changes.join(', ') + '.'});
-    previous = {...current, chordLabel: chord, lead};
+    previous = {...current, chordLabel: chord, pitched};
   }
   return log;
 }
 
-export function listeningAnalysis(report, rawNotes, harmony) {
+export function listeningAnalysis(report, rawNotes, harmony, tonal, channelLevels) {
   const time = makeMusicalTime(report.rhythm, report.durationSeconds);
   const boundaries = report.sections.map((section, index) => {
-    if (!index || !time.barLengthSeconds) return section.start;
+    if (!index || !time.barLengthSeconds || time.status === 'ambiguous') return section.start;
     const nearest = time.firstBeatOffsetSeconds + Math.round((section.start - time.firstBeatOffsetSeconds) / time.barLengthSeconds) * time.barLengthSeconds;
     return Math.max(0, Math.min(report.durationSeconds, nearest));
   });
@@ -261,9 +271,17 @@ export function listeningAnalysis(report, rawNotes, harmony) {
   const notes = rawNotes.map(note => ({
     ...note, ...range(note.startSeconds, note.endSeconds, time), confidence: round(note.confidence),
   }));
-  const leadPresentSections = sections.filter(section => notes.some(note =>
+  const pitchPresentSections = sections.filter(section => notes.some(note =>
     note.startSeconds < section.endSeconds && note.endSeconds > section.startSeconds)).map(section => section.id);
-  const events = [...silenceEvents(report, time), ...sectionEvents(sections, stats, report, time)]
+  const {groups, labels} = detectRepeats(sections, report.windows);
+  for (const section of sections) {
+    const group = labels.get(section.id);
+    if (group) section.repeatGroup = group;
+  }
+  const chords = tonal.chords.map(chord => ({
+    ...chord, ...range(chord.startSeconds, chord.endSeconds, time),
+  }));
+  const events = [...silenceEvents(report, time, channelLevels), ...sectionEvents(sections, stats, report, time)]
     .sort((a, b) => a.seconds - b.seconds);
   return {
     ...report,
@@ -271,16 +289,22 @@ export function listeningAnalysis(report, rawNotes, harmony) {
     sections,
     musicalTime: time,
     events,
-    deltaLog: deltaLog(report, sections, time, events, notes, harmony),
+    tonal: {...tonal, chords},
+    form: {
+      repeatGroups: groups,
+      method: 'Candidate repeat pairs compare duration, ordered chroma and band balance across eight points per region. A repeat match does not identify a verse or chorus.',
+    },
+    deltaLog: deltaLog(report, sections, time, notes, harmony, chords),
     melody: {
       note: 'predominant-pitch track, not a verified transcription',
-      notes, leadPresentSections,
+      notes, pitchPresentSections, leadPresentSections: pitchPresentSections,
+      leadPresentSectionsMeaning: 'Legacy alias for pitchPresentSections. Source identity was not estimated.',
     },
     pins: [],
     listeningMethods: {
-      sections: 'Legacy start/end and section statistics are unchanged. startSeconds/endSeconds snap interior boundaries to the nearest bar line and retain the track endpoints. Snapped statistics are weighted by the overlap with legacy measurement windows.',
-      phrases: 'Four-bar grid, with section endpoints substituted for short sections. The first entry establishes a baseline. Later entries omit unchanged phrases. Centroid changes require 10 Hz and 10%; RMS changes require 3 dB. Chords require a template score of at least 0.5. Band changes require a twofold ratio and at least 1% share on one side to appear in the phrase log.',
-      events: 'Onset intervals of at least 1.5 seconds indicate inactivity. Quiet regions below −50 dBFS after audio begins also qualify, with overlapping onset gaps consolidated. An onset-only gap may contain sustained sound. Band changes need a twofold ratio. A null ratio means the smaller share is zero.',
+      sections: 'Legacy start/end and section statistics are unchanged. startSeconds/endSeconds retain the detected boundaries when tempo is ambiguous. Otherwise they may snap to the estimated four-beat grid. The downbeat is assumed. Snapped statistics are weighted by the overlap with legacy measurement windows.',
+      phrases: 'Four-bar grid, with section endpoints used for short sections or ambiguous tempo. The first entry establishes a baseline. Later entries omit unchanged phrases. Centroid changes require 10 Hz and 10%; RMS changes require 3 dB. A named chord must occupy at least 30% of the phrase with a positive template margin of 0.025 or more. Band changes require a twofold ratio and at least 1% share on one side to appear in the phrase log.',
+      events: 'Silence requires all channels at or below −50 dBFS for at least 1.5 seconds after audio begins. Separate onset gaps of at least 1.5 seconds may contain sustained sound. Band changes need a twofold ratio. A null ratio means the smaller share is zero.',
       melody: 'YIN-style pitch over approximately 2048 source samples every 512 samples, with a −50 dBFS gate and minimum confidence 0.6.',
     },
   };

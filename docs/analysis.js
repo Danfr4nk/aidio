@@ -1,3 +1,4 @@
+import {estimateHarmony} from './harmony-track.js';
 import {createMapData} from './map-data.js';
 import {trackMelody} from './melody.js';
 import {listeningAnalysis} from './listening.js';
@@ -184,7 +185,7 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   const bandForBin = previous.map((_, i) => BANDS.findIndex((low, j) => i * binHz >= low && i * binHz < BANDS[j + 1]));
   const pitchForBin = previous.map((_, i) => i * binHz >= 50 && i * binHz <= 5000 ? 69 + 12 * Math.log2(i * binHz / 440) : -1);
   const globalChroma = Array(12).fill(0), globalBands = Array(7).fill(0);
-  const flux = [], frames = [], windows = [];
+  const flux = [], frames = [], windows = [], channelLevels = [];
   let local = [];
   let centroidTotal = 0, bandwidthTotal = 0, rolloffTotal = 0, flatnessTotal = 0, activeFrames = 0;
   const flush = end => {
@@ -210,6 +211,15 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
     const end = Math.min(center + hop, count);
     for (let i = center; i < end; i++) energy += mono[i] ** 2;
     energy /= end - center;
+    let loudestChannelEnergy = energy;
+    if (channels.length > 1 && energy <= 10 ** (-50 / 10)) {
+      for (const channel of channels) {
+        let channelEnergy = 0;
+        for (let i = center; i < end; i++) channelEnergy += channel[i] ** 2;
+        loudestChannelEnergy = Math.max(loudestChannelEnergy, channelEnergy / (end - center));
+      }
+    }
+    channelLevels.push(db(Math.sqrt(loudestChannelEnergy)));
     let strongest = 0, dominantMidi = null;
     for (let i = 1; i < mag.length; i++) {
       const power = mag[i] ** 2, freq = i * binHz;
@@ -295,6 +305,7 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
     },
   };
   const notes = trackMelody(mono, rate, fraction => progress(.65 + fraction * .34));
-  const report = listeningAnalysis(legacy, notes, harmony);
+  const tonal = estimateHarmony(mono, rate, legacy.durationSeconds, spectrumSetup, harmony, frames);
+  const report = listeningAnalysis(legacy, notes, harmony, tonal, channelLevels);
   return includeMap ? {report, map: map.finish()} : report;
 }

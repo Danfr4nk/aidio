@@ -121,25 +121,26 @@ function sync() {
   const window = report.windows.find(row => seconds >= row.start && seconds < row.end) ?? report.windows.at(-1);
   const section = report.sections.find(row => seconds >= row.startSeconds && seconds < row.endSeconds) ?? report.sections.at(-1);
   const frame = report.frames[Math.min(report.frames.length - 1, Math.floor(seconds * 50))];
+  const chord = report.tonal.chords.find(row => seconds >= row.startSeconds && seconds < row.endSeconds);
   $('now').textContent = [
-    section && 'Section ' + section.id,
-    position.bar && 'Bar ' + position.bar + ' · beat ' + position.beatInBar.toFixed(1),
-    window?.chord && 'Chord candidate ' + window.chord.label,
+    section && 'Section ' + section.id + (section.repeatGroup ? ' (repeat ' + section.repeatGroup + ')' : ''),
+    position.bar && report.musicalTime.status !== 'ambiguous' && 'Est. bar ' + position.bar + ' · beat ' + position.beatInBar.toFixed(1),
+    chord?.chord ? 'Chord candidate ' + chord.chord + (chord.margin < .025 ? ' (uncertain)' : '') : 'Harmony unclear',
     frame?.dominantPitch && 'Dominant spectral pitch ' + frame.dominantPitch.note,
     window && window.rmsDbfs + ' dBFS RMS',
   ].filter(Boolean).join(' · ');
 }
 
 function render() {
-  const {harmony, signal, spectrum, sections, methods} = report;
-  $('tempo').textContent = report.musicalTime.bpm === null ? 'Unclear' : report.musicalTime.bpm.toFixed(1) + ' BPM';
-  $('key').textContent = harmony.keyCandidates[0]?.label ?? 'Unclear';
+  const {tonal, signal, spectrum, sections, methods, musicalTime} = report;
+  $('tempo').textContent = musicalTime.bpm === null ? 'Unclear' : musicalTime.status === 'ambiguous' ? 'Ambiguous' : musicalTime.bpm.toFixed(1) + ' BPM';
+  $('key').textContent = tonal.keyStatus === 'ambiguous' ? 'Ambiguous' : tonal.keyCandidates[0]?.label ?? 'Unclear';
   $('level').textContent = signal.rmsDbfs + ' dBFS';
   $('centroid').textContent = spectrum.meanCentroidHz + ' Hz';
   $('sections').replaceChildren(...sections.map(section => {
     const row = document.createElement('li'), button = document.createElement('button');
     button.textContent = stamp(section.startSeconds) + '–' + stamp(section.endSeconds) + ' · Section ' + section.id
-      + (section.chordCandidates.length ? ' · ' + section.chordCandidates.slice(0, 5).join(', ') : '');
+      + (section.repeatGroup ? ' · Repeat ' + section.repeatGroup : '');
     button.addEventListener('click', () => { audio.currentTime = section.startSeconds; sync(); });
     row.append(button);
     return row;
@@ -166,41 +167,56 @@ function render() {
 }
 
 function brief(includeSections) {
-  const {fileName, durationSeconds, rhythm, harmony, signal, spectrum, sections} = report;
+  const {fileName, durationSeconds, rhythm, tonal, musicalTime, sections, events, form} = report;
   const tempo = rhythm.candidates.map(item => item.bpm + ' BPM (' + item.periodicity + ')').join(', ');
-  const keys = harmony.keyCandidates.map(item => item.label + ' (' + item.correlation + ')').join(', ');
-  const bands = spectrum.bandEnergy.map((value, i) =>
-    spectrum.bandEdgesHz[i] + '–' + spectrum.bandEdgesHz[i + 1] + ' Hz ' + (100 * value).toFixed(1) + '%').join(', ');
+  const keys = tonal.keyCandidates.map(item => item.label + ' (' + item.correlation + ')').join(', ');
   const time = audio.currentTime;
+  const formatTime = seconds => seconds.toFixed(2) + ' s';
   const lines = [
     '# Listening brief for Sammy', '',
     'Track: ' + JSON.stringify(fileName) + ' · ' + durationSeconds + ' s',
-    'Treat these measurements as evidence and candidate labels as estimates. Discuss the timestamp I’m hearing and flag ambiguous interpretations.', '',
-    'Musical grid: ' + (report.musicalTime.bpm === null ? 'unclear' : report.musicalTime.bpm.toFixed(1) + ' BPM, ' + report.musicalTime.beatsPerBar + ' beats per bar'),
-    'Tempo candidates (periodicity): ' + (tempo || 'unclear'),
-    'Key candidates (correlation): ' + (keys || 'unclear'),
-    'Signal: ' + signal.rmsDbfs + ' dBFS RMS, ' + signal.peakDbfs + ' dBFS sample peak'
-      + (signal.crestDb === null ? '' : ', ' + signal.crestDb + ' dB crest factor')
-      + (signal.stereoCorrelation === null ? '' : ', stereo correlation ' + signal.stereoCorrelation),
-    'Spectrum: ' + spectrum.meanCentroidHz + ' Hz mean centroid, ' + spectrum.meanBandwidthHz
-      + ' Hz mean bandwidth, ' + spectrum.meanRolloff85Hz + ' Hz mean 85% rolloff. Band energy: ' + bands + '.',
+    'Tempo ' + musicalTime.status + '. Candidates (periodicity): ' + (tempo || 'unavailable') + '. Any bar grid uses an assumed downbeat.',
+    'Key ' + tonal.keyStatus + '. Candidates (correlation): ' + (keys || 'unavailable') + '.',
   ];
+  if (!includeSections) lines.push('', 'Playback position: ' + formatTime(time) + ' (' + stamp(time) + '). ' + $('now').textContent);
+  function overlaps(start, end) {
+    return includeSections || (start <= time + 7 && end >= time - 7);
+  }
+  const highlights = events.filter(event => !['entry', 'exit', 'onset_gap'].includes(event.type)
+    && overlaps(event.seconds, event.endSeconds ?? event.seconds));
+  if (highlights.length) {
+    lines.push('', '## Measured highlights');
+    for (const event of highlights) {
+      const e = event.evidence;
+      const measure = event.type === 'drop'
+        ? 'Bass share ' + (e.lowBandBeforeShare * 100).toFixed(0) + '% → '
+          + (e.lowBandAfterShare * 100).toFixed(0) + '%, RMS ' + e.beforeRmsDbfs + ' → ' + e.afterRmsDbfs + ' dBFS'
+        : event.type === 'silence_gap'
+          ? 'Quiet for ' + e.gapDurationSeconds + ' s, maximum RMS ' + e.maxRmsDbfs + ' dBFS'
+          : 'Region RMS ' + e.sectionDeficitDb + ' dB below the loudest region';
+      lines.push('- ' + formatTime(event.seconds) + ' · ' + measure + '.');
+    }
+  }
+  const chords = tonal.chords.filter(chord => overlaps(chord.startSeconds, chord.endSeconds) && chord.chord);
+  if (chords.length) {
+    lines.push('', '## Timed chord candidates');
+    const displayed = includeSections ? chords.filter(chord => chord.lengthSeconds >= .5) : chords;
+    for (let i = 0; i < displayed.length; i += 8) {
+      lines.push('- ' + displayed.slice(i, i + 8).map(chord => formatTime(chord.startSeconds) + ' ' + chord.chord + (chord.margin < .025 ? '?' : '')).join(' · '));
+    }
+  }
   if (includeSections) {
     lines.push('', '## Candidate sections', ...sections.map(section =>
-      '- ' + stamp(section.startSeconds) + '–' + stamp(section.endSeconds) + ' · ' + section.meanWindowRmsDbfs
-      + ' dBFS mean window RMS · ' + section.centroidHz + ' Hz mean centroid · chords '
-      + (section.chordCandidates.join(', ') || 'unclear')));
+      '- ' + formatTime(section.startSeconds) + '–' + formatTime(section.endSeconds) + ' · Region ' + section.id
+      + (section.repeatGroup ? ' · candidate repeat group ' + section.repeatGroup : '')));
+    if (form.repeatGroups.length) lines.push('', 'Repeat groups compare sound and pitch patterns. Song roles are unresolved.');
     lines.push('', '## Phrase changes', ...report.deltaLog.map(phrase =>
-      '- ' + stamp(phrase.startSeconds) + '–' + stamp(phrase.endSeconds) + ' · ' + phrase.description));
-    lines.push('', '## Methods and limitations', ...Object.values(report.methods).map(method => '- ' + method));
-  } else {
-    lines.push('', 'Playback position: ' + time.toFixed(2) + ' s (' + stamp(time) + '). ' + $('now').textContent,
-      '', 'Nearby one-second windows (start time | RMS | spectral centroid | chord candidate)');
-    lines.push(...report.windows.filter(row => row.end > time - 6 && row.start < time + 6).map(row =>
-      '- ' + row.start.toFixed(2) + ' s | ' + row.rmsDbfs + ' dBFS | ' + row.centroidHz + ' Hz | '
-      + (row.chord?.label ?? 'unclear')));
-    lines.push('', report.methods.pitch, report.methods.scope);
+      '- ' + formatTime(phrase.startSeconds) + ' · ' + phrase.description));
   }
+  const sharedPins = [...pins].filter(pin => overlaps(pin.seconds, pin.seconds)).sort((a, b) => a.seconds - b.seconds);
+  if (sharedPins.length) lines.push('', '## Listening pins', ...sharedPins.map(pin =>
+    '- ' + formatTime(pin.seconds) + (pin.comment ? ' · ' + pin.comment : '')));
+  lines.push('', tonal.method, report.listeningMethods.melody);
   return lines.join('\n') + '\n';
 }
 

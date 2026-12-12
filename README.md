@@ -36,3 +36,7 @@ The JSON keeps the v1 measurement fields. Section `start` and `end` retain their
 Share the JSON for the phrase-by-phrase change log, timestamped events and their measurements, predominant-pitch notes, and your pins. A silence marker describes an onset gap or a low-level interval. Onset-only gaps can contain sustained sound. Use the listening map PNG for a visual overview of the waveform, spectrogram, bars, events, and pins. It is rendered from the same analysis run.
 
 Use **Pin this moment** or tap the waveform, then add an optional comment. The pins belong to the loaded track and are included in both exports.
+
+The timed `tonal` track adds bass-weighted major/minor chord candidates and register-balanced key candidates. Its margins are heuristic. The older `harmony` and `windows` fields remain available for compatibility. The brief uses question marks for low-margin chord estimates.
+
+The musical grid reports tempo ambiguity and an assumed downbeat. Ambiguous tempos keep section boundaries in measured seconds. Repeat groups mark acoustically similar regions, with song roles left unresolved. For silence events, the quiet threshold must hold in every channel; a long interval without a detected onset is reported separately.
