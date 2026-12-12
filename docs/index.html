@@ -40,6 +40,34 @@
         <section class="panel"><h2>Sections</h2><p>Seek to an estimated change in the track.</p><ol id="sections"></ol></section>
         <section class="panel"><h2>Spectral balance</h2><p>Share of energy across frequency bands.</p><div id="bands"></div></section>
       </div>
+      <section class="panel analysis-layers">
+        <h2>Analysis layers</h2>
+        <div id="layers"></div>
+        <details>
+          <summary>Add a timed chord chart</summary>
+          <form id="chart-form">
+            <label>Chord changes, one per line <textarea id="chart" rows="4" placeholder="0 Em&#10;2.8 D&#10;5.6 Am"></textarea></label>
+            <label>Key, optional <input id="chart-key" placeholder="E minor"></label>
+            <p>Use seconds from the start of the track, followed by a chord. Major, minor, diminished, augmented, suspended and slash chords are supported.</p>
+            <button type="submit">Apply chart</button>
+            <button id="chart-clear" type="button">Clear chart</button>
+            <p id="chart-status" role="status"></p>
+          </form>
+        </details>
+        <details>
+          <summary>Analyze aligned stems</summary>
+          <form id="stem-form">
+            <label>Stem role
+              <select id="stem-role"><option value="lead">Lead</option><option value="backing">Backing vocals</option><option value="bass">Bass</option><option value="drums">Drums</option><option value="other">Other</option></select>
+            </label>
+            <label>Stem audio <input id="stem-file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" required></label>
+            <p>Use a stem exported from the same track start and duration. Aidio checks duration. Alignment is supplied by you.</p>
+            <button id="stem-submit" type="submit">Analyze stem</button>
+            <p id="stem-status" role="status"></p>
+          </form>
+          <ul id="stems"></ul>
+        </details>
+      </section>
       <section class="panel handoff">
         <h2>Share with Sammy</h2>
         <p>Copy the current listening context, or attach a report in Sammy’s chat to discuss the whole track.</p>

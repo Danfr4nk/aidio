@@ -187,6 +187,8 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   const globalChroma = Array(12).fill(0), globalBands = Array(7).fill(0);
   const flux = [], frames = [], windows = [], channelLevels = [];
   let local = [];
+  const mixSidePower = [];
+  let localSideEnergy = 0, localSideSamples = 0;
   let centroidTotal = 0, bandwidthTotal = 0, rolloffTotal = 0, flatnessTotal = 0, activeFrames = 0;
   const flush = end => {
     if (!local.length) return;
@@ -200,6 +202,9 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
       centroidHz: round(average(local.map(frame => frame.centroid)), 1),
       chroma: normalize(chroma), bandEnergy: normalize(bands), chord: harmony(chroma).chord,
     });
+    mixSidePower.push(channels.length === 2 ? localSideEnergy / localSideSamples : null);
+    localSideEnergy = 0;
+    localSideSamples = 0;
     local = [];
   };
   for (let center = 0, index = 0; center < count; center += hop, index++) {
@@ -268,6 +273,10 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
     const time = round(center / rate);
     if (local.length && center / rate - local[0].time >= .999) flush(center / rate);
     local.push({time, energy, centroid, chroma, bands});
+    if (channels.length === 2) {
+      for (let i = center; i < end; i++) localSideEnergy += ((channels[0][i] - channels[1][i]) / 2) ** 2;
+      localSideSamples += end - center;
+    }
     flux.push(rise);
     frames.push({time, rmsDbfs: db(Math.sqrt(energy)), centroidHz: round(centroid, 1),
       rolloffHz: round(rolloff, 1), onsetStrength: round(rise),
@@ -307,5 +316,6 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   const notes = trackMelody(mono, rate, fraction => progress(.65 + fraction * .34));
   const tonal = estimateHarmony(mono, rate, legacy.durationSeconds, spectrumSetup, harmony, frames);
   const report = listeningAnalysis(legacy, notes, harmony, tonal, channelLevels);
+  report.mixSidePower = mixSidePower;
   return includeMap ? {report, map: map.finish()} : report;
 }

@@ -1,3 +1,4 @@
+import {buildMusicLayers, parseChart, parsePitch} from './music-layers.js';
 import {musicalPosition} from './listening.js';
 import {renderListeningMap} from './listening-map.js';
 
@@ -7,6 +8,7 @@ const input = $('file');
 const upload = input.closest('label');
 let worker, report, mapData, objectUrl, loadId = 0;
 let pins = [];
+let chart = [], chartKey = '', stems = [], stemWorker = null;
 const stamp = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 const MAX_BYTES = 150 * 1024 ** 2;
 const MAX_SECONDS = 20 * 60;
@@ -17,6 +19,16 @@ async function load(file) {
   const id = ++loadId;
   worker?.terminate();
   worker = null;
+  stemWorker?.terminate();
+  stemWorker = null;
+  stems = [];
+  chart = [];
+  chartKey = '';
+  $('chart-form').reset();
+  $('stem-form').reset();
+  $('stem-submit').disabled = false;
+  $('chart-status').textContent = '';
+  $('stem-status').textContent = '';
   report = null;
   mapData = null;
   pins = [];
@@ -74,6 +86,7 @@ async function load(file) {
       }
       report = {...data.report, fileName: file.name};
       mapData = data.map;
+      updateLayers();
       $('status').textContent = 'Analysis ready.';
       render();
     };
@@ -121,11 +134,12 @@ function sync() {
   const window = report.windows.find(row => seconds >= row.start && seconds < row.end) ?? report.windows.at(-1);
   const section = report.sections.find(row => seconds >= row.startSeconds && seconds < row.endSeconds) ?? report.sections.at(-1);
   const frame = report.frames[Math.min(report.frames.length - 1, Math.floor(seconds * 50))];
-  const chord = report.tonal.chords.find(row => seconds >= row.startSeconds && seconds < row.endSeconds);
+  const chord = (chart.length ? chart : report.tonal.chords).find(row => seconds >= row.startSeconds && seconds < row.endSeconds);
   $('now').textContent = [
     section && 'Section ' + section.id + (section.repeatGroup ? ' (repeat ' + section.repeatGroup + ')' : ''),
     position.bar && report.musicalTime.status !== 'ambiguous' && 'Est. bar ' + position.bar + ' · beat ' + position.beatInBar.toFixed(1),
-    chord?.chord ? 'Chord candidate ' + chord.chord + (chord.margin < .025 ? ' (uncertain)' : '') : 'Harmony unclear',
+    chord?.chord ? (chart.length ? 'Chart chord ' : 'Chord candidate ') + chord.chord
+      + (chord.margin < .025 ? ' (uncertain)' : '') : 'Harmony unclear',
     frame?.dominantPitch && 'Dominant spectral pitch ' + frame.dominantPitch.note,
     window && window.rmsDbfs + ' dBFS RMS',
   ].filter(Boolean).join(' · ');
@@ -197,10 +211,10 @@ function brief(includeSections) {
       lines.push('- ' + formatTime(event.seconds) + ' · ' + measure + '.');
     }
   }
-  const chords = tonal.chords.filter(chord => overlaps(chord.startSeconds, chord.endSeconds) && chord.chord);
+  const chords = (chart.length ? chart : tonal.chords).filter(chord => overlaps(chord.startSeconds, chord.endSeconds) && chord.chord);
   if (chords.length) {
-    lines.push('', '## Timed chord candidates');
-    const displayed = includeSections ? chords.filter(chord => chord.lengthSeconds >= .5) : chords;
+    lines.push('', chart.length ? '## User-supplied chord chart' : '## Timed chord candidates');
+    const displayed = includeSections ? chords.filter(chord => chord.endSeconds - chord.startSeconds >= .5) : chords;
     for (let i = 0; i < displayed.length; i += 8) {
       lines.push('- ' + displayed.slice(i, i + 8).map(chord => formatTime(chord.startSeconds) + ' ' + chord.chord + (chord.margin < .025 ? '?' : '')).join(' · '));
     }
@@ -213,9 +227,11 @@ function brief(includeSections) {
     lines.push('', '## Phrase changes', ...report.deltaLog.map(phrase =>
       '- ' + formatTime(phrase.startSeconds) + ' · ' + phrase.description));
   }
+  lines.push(...layerBrief(includeSections ? null : time));
   const sharedPins = [...pins].filter(pin => overlaps(pin.seconds, pin.seconds)).sort((a, b) => a.seconds - b.seconds);
   if (sharedPins.length) lines.push('', '## Listening pins', ...sharedPins.map(pin =>
-    '- ' + formatTime(pin.seconds) + (pin.comment ? ' · ' + pin.comment : '')));
+    '- ' + formatTime(pin.seconds) + (pin.comment ? ' · ' + pin.comment : '')
+    + (pin.good ? ' · sounds good ' + pin.good + '/5' : '') + (pin.catchy ? ' · catchy ' + pin.catchy + '/5' : '')));
   lines.push('', tonal.method, report.listeningMethods.melody);
   return lines.join('\n') + '\n';
 }
@@ -321,7 +337,23 @@ function renderPins(focusPin) {
       $('pin').focus();
       sync();
     });
-    row.append(jump, comment, remove);
+    const ratings = document.createElement('div');
+    ratings.className = 'pin-ratings';
+    for (const [key, title] of [['good', 'Sounds good'], ['catchy', 'Catchy']]) {
+      const label = document.createElement('label'), select = document.createElement('select');
+      label.textContent = title + ' ';
+      select.setAttribute('aria-label', title + ' rating for pin ' + (index + 1));
+      select.add(new Option('Unrated', ''));
+      for (let rating = 1; rating <= 5; rating++) select.add(new Option(rating + '/5', rating));
+      select.value = pin[key] ?? '';
+      select.addEventListener('change', () => {
+        if (select.value) pin[key] = Number(select.value);
+        else delete pin[key];
+      });
+      label.append(select);
+      ratings.append(label);
+    }
+    row.append(jump, comment, remove, ratings);
     return row;
   });
   $('pins').replaceChildren(...rows);
@@ -330,3 +362,164 @@ function renderPins(focusPin) {
     rows[index].querySelector('input').focus({preventScroll: true});
   }
 }
+
+function updateLayers() {
+  report.musicLayers = buildMusicLayers(report, chart, stems, chartKey);
+  const {harmony, pitch, groove, stems: stemLayers, arrangement} = report.musicLayers;
+  const sections = [
+    ['Harmonic loops and voice-leading', [harmony.source,
+      ...harmony.loops.slice(0, 4).map(loop => loop.chords.join(' → ') + ' · '
+        + loop.occurrences.length + ' passes · ' + loop.coveragePercent + '% of track · '
+        + loop.meanSemitones + ' semitones minimum mean motion'
+        + (loop.commonPitchClasses.length ? ' · shared ' + loop.commonPitchClasses.join(', ') : '')),
+      ...(!harmony.loops.length ? ['No repeated chord sequence met the analysis threshold.'] : [])]],
+    ['Pitch and recurring motifs', ['Mix pitch estimates · ' + pitch.noteCount + ' notes',
+      ...pitch.motifs.slice(0, 3).map(motif => motif.intervals.join(', ') + ' semitone intervals · '
+        + motif.occurrences.length + ' occurrences')]],
+    ['Arrangement contrast', [...arrangement.contrasts, ...arrangement.repeatContrasts].slice(0, 4)
+      .map(item => item.occurrences.slice(0, 4).map(row => stamp(row.startSeconds) + ' · ' + row.rmsDbfs + ' dBFS'
+        + (row.lowBandShare === null ? '' : ', bass share ' + Math.round(row.lowBandShare * 100) + '%')).join(' → '))],
+    ['Bass and groove', [groove.status === 'estimated' ? 'Mix onset phases · '
+      + groove.quarterBeatPhaseCounts.join(' / ') + ' across the four subdivisions'
+      : 'Beat-grid measurements unavailable.',
+    ...stemLayers.map(stem => stem.role + ' · ' + stem.onsets.length + ' onsets'
+      + (stem.pitch.noteCount ? ' · ' + stem.pitch.noteCount + ' pitched events' : ''))]],
+  ];
+  $('layers').replaceChildren(...sections.map(([title, observations]) => {
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    const list = document.createElement('ul');
+    summary.textContent = title;
+    for (const text of observations.length ? observations : ['No comparable repeated passages detected.']) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.append(item);
+    }
+    details.append(summary, list);
+    return details;
+  }));
+  sync();
+  $('stems').replaceChildren(...stems.map(stem => {
+    const item = document.createElement('li'), remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove ' + stem.role + ' stem');
+    remove.addEventListener('click', () => {
+      stems = stems.filter(candidate => candidate !== stem);
+      updateLayers();
+    });
+    item.append(document.createTextNode(stem.role + ' · ' + stem.filename + ' '), remove);
+    return item;
+  }));
+}
+
+function layerBrief(time) {
+  const {harmony, pitch, arrangement, stems: stemLayers, groove} = report.musicLayers;
+  const near = occurrence => time === null || (occurrence.startSeconds < time + 7 && occurrence.endSeconds > time - 7);
+  const lines = ['', '## Musical layers', 'Harmonic analysis source: ' + harmony.source + '.'];
+  for (const loop of harmony.loops.filter(loop => loop.occurrences.some(near)).slice(0, 3)) {
+    lines.push('- ' + loop.chords.join(' → ') + ' · ' + loop.occurrences.length + ' passes · '
+      + loop.coveragePercent + '% of track · minimum triad motion ' + loop.totalSemitones + ' semitones per cycle'
+      + (loop.commonPitchClasses.length ? ' · theoretical common tones ' + loop.commonPitchClasses.join(', ') : '')
+      + (loop.romanNumerals.length ? ' · ' + loop.romanNumerals[0].key + ': ' + loop.romanNumerals[0].progression.join('–') : '') + '.');
+  }
+  for (const comparison of [...arrangement.contrasts, ...arrangement.repeatContrasts]
+    .filter(item => item.occurrences.some(near)).slice(0, 3)) {
+    lines.push('- Matched passages: ' + comparison.occurrences.slice(0, 3).map(row =>
+      stamp(row.startSeconds) + ' at ' + row.rmsDbfs + ' dBFS'
+      + (row.lowBandShare === null ? '' : ', below 250 Hz ' + Math.round(row.lowBandShare * 100) + '%')
+      + ', ' + row.onsetsPerSecond + ' onsets/s').join(' vs. ') + '.');
+    const first = comparison.occurrences[0], second = comparison.occurrences[1];
+    for (const [index, stem] of first.stems.entries()) {
+      const later = second.stems[index];
+      const delta = later.rmsDbfs - stem.rmsDbfs;
+      if (Math.abs(delta) >= 3) lines.push('  - ' + stem.role + ' stem: ' + (delta > 0 ? '+' : '')
+        + delta.toFixed(1) + ' dB RMS from ' + stamp(first.startSeconds) + ' to ' + stamp(second.startSeconds) + '.');
+    }
+  }
+  for (const [source, metrics] of [['Mix pitch estimate', pitch], ...stemLayers.map(stem => [stem.role + ' stem', stem.pitch])]) {
+    const motif = metrics.motifs.find(candidate => candidate.occurrences.some(near));
+    if (motif) lines.push('- ' + source + ' motif intervals ' + motif.intervals.join(', ') + ' semitones at '
+      + motif.occurrences.slice(0, 5).map(row => stamp(row.startSeconds)).join(', ') + '.');
+  }
+  if (groove.status === 'estimated' && time === null) lines.push('- Mix onsets by sixteenth-note phase on the estimated beat grid: '
+    + groove.quarterBeatPhaseCounts.join(', ') + '.');
+  if (stemLayers.length) lines.push('- Source-specific estimates from user-aligned stems: '
+    + stemLayers.map(stem => stem.role + ' (' + stem.pitch.noteCount + ' pitched events, ' + stem.onsets.length + ' onsets)').join(', ') + '.');
+  return lines;
+}
+
+$('chart-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!report) return;
+  try {
+    const key = $('chart-key').value.trim();
+    const match = /^(\S+) (major|minor)$/i.exec(key);
+    if (key && (!match || parsePitch(match[1]) === null)) throw new Error('Enter a key such as E minor or Db major.');
+    chart = parseChart($('chart').value, report.durationSeconds);
+    chartKey = match ? match[1] + ' ' + match[2].toLowerCase() : '';
+    updateLayers();
+    $('chart-status').textContent = chart.length ? 'Applied ' + chart.length + ' chart entries.' : 'Using estimated chords.';
+  } catch (error) {
+    $('chart-status').textContent = error.message;
+  }
+});
+
+$('chart-clear').addEventListener('click', () => {
+  if (!report) return;
+  chart = [];
+  chartKey = '';
+  $('chart-form').reset();
+  updateLayers();
+  $('chart-status').textContent = 'Using estimated chords and key.';
+});
+
+$('stem-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!report || $('stem-submit').disabled) return;
+  const file = $('stem-file').files[0];
+  if (!file?.size || file.size > MAX_BYTES) {
+    $('stem-status').textContent = 'Choose a nonempty audio file under 150 MB.';
+    return;
+  }
+  const id = loadId, duration = report.durationSeconds, role = $('stem-role').value;
+  $('stem-submit').disabled = true;
+  $('stem-status').textContent = 'Analyzing stem…';
+  let context;
+  try {
+    context = new AudioContext({sampleRate: 44100});
+    const decoded = await context.decodeAudioData(await file.arrayBuffer());
+    if (id !== loadId) return;
+    if (Math.abs(decoded.duration - duration) > .25) throw new Error('Stem duration differs from the mix by more than 0.25 seconds.');
+    if (decoded.length * decoded.numberOfChannels > MAX_SAMPLES) throw new Error('This stem exceeds the decoded sample limit.');
+    const channels = Array.from({length: decoded.numberOfChannels}, (_, index) => decoded.getChannelData(index).slice());
+    const job = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'});
+    stemWorker = job;
+    function finish(data) {
+      job.terminate();
+      if (id !== loadId) return;
+      stemWorker = null;
+      $('stem-submit').disabled = false;
+      if (!data.stem) {
+        $('stem-status').textContent = data.error || 'Stem analysis stopped.';
+        return;
+      }
+      stems = [...stems.filter(stem => stem.role !== role || stem.filename !== file.name),
+        {...data.stem, filename: file.name}];
+      $('stem-file').value = '';
+      updateLayers();
+      $('stem-status').textContent = 'Analyzed ' + file.name + '.';
+    }
+    job.onmessage = ({data}) => finish(data);
+    job.onerror = () => finish({});
+    job.postMessage({role, rate: decoded.sampleRate, channels}, channels.map(channel => channel.buffer));
+  } catch (error) {
+    if (id === loadId) {
+      stemWorker?.terminate();
+      stemWorker = null;
+      $('stem-submit').disabled = false;
+      $('stem-status').textContent = error.name === 'EncodingError' ? 'This browser could not decode the stem.' : error.message;
+    }
+  } finally {
+    await context?.close().catch(() => {});
+  }
+});

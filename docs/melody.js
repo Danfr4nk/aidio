@@ -2,10 +2,10 @@ const NAMES = 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ');
 const FLOOR = .00316227766; // -50 dBFS
 const MIN_CONFIDENCE = .6;
 
-export function trackMelody(samples, rate, progress) {
-  // Average four input samples per point to reduce the cost of YIN's lag search.
-  const stride = 4;
-  const half = 2048 / stride / 2;
+export function trackMelody(samples, rate, progress, bass = false) {
+  // The bass mode uses a longer window for periods near 25 Hz.
+  const stride = bass ? 8 : 4;
+  const half = (bass ? 4096 : 2048) / stride / 2;
   const length = Math.ceil(samples.length / stride);
   const reduced = new Float32Array(length + half * 2);
   for (let i = 0; i < length; i++) {
@@ -13,8 +13,8 @@ export function trackMelody(samples, rate, progress) {
     for (let j = start; j < Math.min(start + stride, samples.length); j++) reduced[i + half] += samples[j] / stride;
   }
   const pitchRate = rate / stride, hop = 512 / stride;
-  const lowLag = Math.max(2, Math.floor(pitchRate / 1600));
-  const highLag = Math.min(half - 2, Math.ceil(pitchRate / 55));
+  const lowLag = Math.max(2, Math.floor(pitchRate / (bass ? 350 : 1600)));
+  const highLag = Math.min(half - 2, Math.ceil(pitchRate / (bass ? 25 : 55)));
   const difference = new Float64Array(highLag + 2);
   const notes = [];
   let pending;

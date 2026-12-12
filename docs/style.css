@@ -5,3 +5,11 @@
 .pins li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
 .pins input{min-width:0;background:#202328;color:inherit;border:1px solid #4a4d53;border-radius:8px;padding:8px;font:inherit}
 .pins input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+.analysis-layers{margin:12px 0}
+.analysis-layers details{margin-top:12px}
+.analysis-layers form{display:grid;gap:8px;margin:12px 0}
+.analysis-layers label{display:grid;gap:4px;color:var(--muted)}
+.analysis-layers input,.analysis-layers textarea,.analysis-layers select,.pin-ratings select{max-width:100%;padding:6px;color:inherit;background:#202328;border:1px solid #4a4d53;border-radius:6px;font:inherit}
+.analysis-layers form button{justify-self:start}
+.pin-ratings{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:.84rem}

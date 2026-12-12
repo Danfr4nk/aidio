@@ -40,3 +40,11 @@ Use **Pin this moment** or tap the waveform, then add an optional comment. The p
 The timed `tonal` track adds bass-weighted major/minor chord candidates and register-balanced key candidates. Its margins are heuristic. The older `harmony` and `windows` fields remain available for compatibility. The brief uses question marks for low-margin chord estimates.
 
 The musical grid reports tempo ambiguity and an assumed downbeat. Ambiguous tempos keep section boundaries in measured seconds. Repeat groups mark acoustically similar regions, with song roles left unresolved. For silence events, the quiet threshold must hold in every channel; a long interval without a detected onset is reported separately.
+
+## Analysis layers
+
+Aidio adds recurrent chord sequences and alternate endings, key-relative Roman progressions, theoretical common tones and minimum triadic pitch-class movement (including loop closure), pitch-interval and timing motifs, matched-passage production measurements, and groove statistics when a beat grid is usable. The detailed JSON includes these under `musicLayers`. Listening briefs include a compact selection.
+
+Apply an optional timed chord chart as lines such as `0 Em` and `2.8 Bm/D`. It takes precedence in the added harmony layer, and the estimated track remains available in the original fields. Use `N` to mark regions without a chord. An optional key overrides the analysis-layer reference key.
+
+Select aligned bass, drum, lead, backing, or other audio in **Analyze aligned stems**. Stem duration must match the mix within a quarter second. The user supplies alignment. Aidio measures stem pitch and energy directly, estimates bass/drum onset offsets, and compares stem levels across repeated passages. Pitch and onsets are estimates, and pitch-class voice-leading calculations describe theoretical triad movements. Two optional pin ratings record your judgments of how good and how catchy a moment sounds. The app does not infer a personal taste score. Audio and charts are handled on-device.
