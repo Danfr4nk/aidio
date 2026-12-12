@@ -1,3 +1,7 @@
+import {createMapData} from './map-data.js';
+import {trackMelody} from './melody.js';
+import {listeningAnalysis} from './listening.js';
+
 /* A single-pass short-time spectrum. All timestamps refer to the decoded audio. */
 const NOTES = 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ');
 const BANDS = [20, 60, 250, 500, 2000, 4000, 8000, 20000];
@@ -141,7 +145,7 @@ function structure(windows, duration) {
   });
 }
 
-export function analyze(channels, rate, progress = () => {}) {
+export function analyze(channels, rate, progress = () => {}, includeMap = false) {
   const count = channels[0].length;
   const duration = count / rate;
   const mono = new Float32Array(count);
@@ -175,6 +179,7 @@ export function analyze(channels, rate, progress = () => {}) {
   const hop = Math.max(1, Math.round(rate * .02));
   const step = hop / rate, binHz = rate / size;
   const spectrum = spectrumSetup(size);
+  const map = includeMap ? createMapData(mono, binHz, size) : null;
   const previous = new Float64Array(size / 2);
   const bandForBin = previous.map((_, i) => BANDS.findIndex((low, j) => i * binHz >= low && i * binHz < BANDS[j + 1]));
   const pitchForBin = previous.map((_, i) => i * binHz >= 50 && i * binHz <= 5000 ? 69 + 12 * Math.log2(i * binHz / 440) : -1);
@@ -198,6 +203,7 @@ export function analyze(channels, rate, progress = () => {}) {
   };
   for (let center = 0, index = 0; center < count; center += hop, index++) {
     const mag = spectrum(mono, center);
+    map?.add(center, mag);
     const chroma = Array(12).fill(0), bands = Array(7).fill(0);
     let total = 0, weighted = 0, squareWeighted = 0, rise = 0, logTotal = 0, bins = 0;
     let energy = 0;
@@ -259,13 +265,13 @@ export function analyze(channels, rate, progress = () => {}) {
         note: note(dominantMidi), midi: dominantMidi, nominalHz: round(hz(dominantMidi), 1),
         peakPowerShare: round(strongest / total),
       }});
-    if (index % 100 === 0) progress(center / count);
+    if (index % 100 === 0) progress(center / count * .65);
   }
   flush(duration);
   const peak = Math.max(...channelStats.map(stats => stats.peak));
   const rms = Math.sqrt(average(channelStats.map(stats => stats.energy / count)));
   const stereoDenominator = channels.length === 2 ? Math.sqrt(channelStats[0].energy * channelStats[1].energy) : 0;
-  return {
+  const legacy = {
     schemaVersion: 1, durationSeconds: round(duration), sampleRateHz: rate, channels: channels.length,
     signal: {peakDbfs: db(peak), rmsDbfs: db(rms), crestDb: rms ? round(20 * Math.log10(peak / rms), 2) : null,
       stereoCorrelation: stereoDenominator ? round(stereoProduct / stereoDenominator) : null,
@@ -288,4 +294,7 @@ export function analyze(channels, rate, progress = () => {}) {
       scope: 'The report does not transcribe lyrics, identify instruments or performers, isolate stems, or transfer audio to Sammy.',
     },
   };
+  const notes = trackMelody(mono, rate, fraction => progress(.65 + fraction * .34));
+  const report = listeningAnalysis(legacy, notes, harmony);
+  return includeMap ? {report, map: map.finish()} : report;
 }

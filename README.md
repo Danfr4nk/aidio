@@ -1,6 +1,6 @@
 # Aidio
 
-A browser-based listening studio for sharing music analysis with Sammy. Choose or drop an audio file, play it while analysis runs, then seek through candidate sections. Copy a compact report around the current playhead into Sammy’s chat, download a whole-track Markdown brief, or attach the detailed JSON for questions that need timestamped measurements.
+A browser-based listening studio for sharing music analysis with Sammy. Choose or drop an audio file, play it while analysis runs, then seek through candidate sections. Copy a compact report around the current playhead into Sammy’s chat, download a whole-track Markdown brief, or attach the detailed JSON for questions that need timestamped measurements. Tap the waveform or use **Pin this moment** to capture a listening point and add a comment. Pins stay with the current track until you load another file.
 
 Audio is decoded in the browser and analyzed in a Web Worker. Playback uses a local object URL. The app has no backend, account requirement, API key, or audio upload endpoint. Audio format support follows the browser. WAV and MP3 are good starting points. The app limits input to 150 MB, 20 minutes and 100 million decoded samples across all channels.
 
@@ -12,6 +12,12 @@ Push the project to the repository's `main` branch and select **Settings → Pag
 
 Run `python -m http.server 3000 --directory docs` from this directory and visit `http://localhost:3000`.
 
+## Listening exports
+
+The schema v2 JSON preserves the v1 measurements. Section `start` and `end` still report the original boundary detections. Use `startSeconds` and `endSeconds` for the nearest-bar listening ranges, with the beginning and end of the audio retained. Musical positions use a four-beat assumption and are null when a beat grid could not be estimated.
+
+The JSON adds evidence-backed events, phrase changes, predominant-pitch notes and user pins. The 1600 × 900 listening map PNG plots section lines, waveform, log-frequency spectrogram, bars, seconds, events and pins. The worker collects the waveform and spectral map data while analyzing the track, so downloading the PNG uses the stored results.
+
 ## What the report contains
 
 - Global sample peak, RMS, crest factor, per-channel signal levels, near-full-scale samples, and stereo correlation.
@@ -21,4 +27,12 @@ Run `python -m http.server 3000 --directory docs` from this directory and visit 
 - Candidate section boundaries and per-section summaries.
 - Methods and interpretation limits for each feature family.
 
-Tempo, key, chord and section labels are heuristic. Dominant spectral pitch can reflect a harmonic or accompaniment and is not a lead-melody transcription. The app does not extract lyrics, separate stems, or send audio or playback state into Sammy’s voice session. The handoff is explicit so you can control how much context Sammy receives.
+Tempo, key, chord and section labels are heuristic. Both dominant spectral pitch and the confidence-filtered predominant-pitch track can reflect a harmonic or accompaniment. The app does not extract lyrics, separate stems, or send audio or playback state into Sammy’s voice session. The handoff is explicit so you can control how much context Sammy receives.
+
+## Listening exports (schema v2)
+
+The JSON keeps the v1 measurement fields. Section `start` and `end` retain their v1 values. Use `startSeconds` and `endSeconds` for the bar-aligned boundaries, which preserve the exact track endpoints. Musical positions are one-based, with fractional beats. The grid assumes four beats per bar and leaves musical positions null when tempo evidence is insufficient.
+
+Share the JSON for the phrase-by-phrase change log, timestamped events and their measurements, predominant-pitch notes, and your pins. A silence marker describes an onset gap or a low-level interval. Onset-only gaps can contain sustained sound. Use the listening map PNG for a visual overview of the waveform, spectrogram, bars, events, and pins. It is rendered from the same analysis run.
+
+Use **Pin this moment** or tap the waveform, then add an optional comment. The pins belong to the loaded track and are included in both exports.

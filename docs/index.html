@@ -23,6 +23,11 @@
       <label class="seek" for="seek">Analysis timeline <output id="position">0:00</output></label>
       <div class="wave"><canvas id="wave" width="1300" height="150" aria-hidden="true"></canvas><input id="seek" type="range" min="0" max="1" step=".01" value="0"></div>
       <p id="now"></p>
+      <div class="pin-controls">
+        <button id="pin" type="button">Pin this moment</button>
+        <small>Tap the waveform to seek and pin.</small>
+      </div>
+      <ol id="pins" class="pins" aria-label="Listening pins"></ol>
     </section>
     <div id="results" hidden>
       <section class="metrics" aria-label="Track estimates">
@@ -42,6 +47,7 @@
           <button id="copy">Copy current moment</button>
           <button id="brief">Download listening brief</button>
           <button id="json">Download detailed JSON</button>
+          <button id="map">Download listening map (PNG)</button>
         </div>
         <p id="copied" role="status"></p>
         <details><summary>How to read the estimates</summary><ul id="methods"></ul></details>
