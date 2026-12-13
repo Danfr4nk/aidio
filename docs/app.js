@@ -1,3 +1,4 @@
+import {bandChartPosition, bandTimelineCsv, drawBandChart} from './band-chart.js';
 import {buildMusicLayers, parseChart, parsePitch} from './music-layers.js';
 import {musicalPosition} from './listening.js';
 import {renderListeningMap} from './listening-map.js';
@@ -8,6 +9,7 @@ const input = $('file');
 const upload = input.closest('label');
 let worker, report, mapData, objectUrl, loadId = 0;
 let pins = [];
+let bandReferences = [], cancelBandJob = null;
 let chart = [], chartKey = '', stems = [], stemWorker = null;
 const stamp = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 const MAX_BYTES = 150 * 1024 ** 2;
@@ -17,6 +19,12 @@ const MAX_SAMPLES = 100_000_000;
 async function load(file) {
   if (!file) return;
   const id = ++loadId;
+  cancelBandJob?.();
+  bandReferences = [];
+  $('band-files').disabled = false;
+  $('band-files').value = '';
+  $('band-status').textContent = '';
+  $('band-references').replaceChildren();
   worker?.terminate();
   worker = null;
   stemWorker?.terminate();
@@ -89,6 +97,7 @@ async function load(file) {
       updateLayers();
       $('status').textContent = 'Analysis ready.';
       render();
+      renderBandChart();
     };
     worker.onerror = () => {
       if (id !== loadId) return;
@@ -234,6 +243,7 @@ function brief(includeSections) {
     lines.push('', '## Phrase changes', ...report.deltaLog.map(phrase =>
       '- ' + formatTime(phrase.startSeconds) + ' · ' + phrase.description));
   }
+  lines.push(...bandBrief(includeSections ? null : time));
   lines.push(...layerBrief(includeSections ? null : time));
   const sharedPins = [...pins].filter(pin => overlaps(pin.seconds, pin.seconds)).sort((a, b) => a.seconds - b.seconds);
   if (sharedPins.length) lines.push('', '## Listening pins', ...sharedPins.map(pin =>
@@ -295,7 +305,7 @@ $('map').addEventListener('click', () => {
 });
 
 function exportReport() {
-  return {...report, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
+  return {...report, bandComparisons: bandReferences, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
     ...pin, ...musicalPosition(pin.seconds, report.musicalTime),
   }))};
 }
@@ -530,3 +540,115 @@ $('stem-form').addEventListener('submit', async event => {
     await context?.close().catch(() => {});
   }
 });
+
+function bandTracks() {
+  return [{...report.bandTimeline, fileName: report.fileName}, ...bandReferences];
+}
+
+function renderBandChart() {
+  drawBandChart($('band-graph'), bandTracks());
+  $('band-reading').textContent = 'Select a point in the graph to read exact levels. Selecting the main track also seeks playback.';
+  $('band-references').replaceChildren(...bandReferences.map(reference => {
+    const row = document.createElement('li'), remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove ' + reference.fileName);
+    remove.addEventListener('click', () => {
+      bandReferences = bandReferences.filter(track => track !== reference);
+      renderBandChart();
+    });
+    row.append(document.createTextNode(reference.fileName + ' '), remove);
+    return row;
+  }));
+}
+
+$('band-graph').addEventListener('click', event => {
+  if (!report) return;
+  const tracks = bandTracks();
+  const hit = bandChartPosition(event, $('band-graph'), tracks);
+  if (!hit) return;
+  if (hit.track === tracks[0]) audio.currentTime = hit.seconds;
+  $('band-reading').textContent = hit.track.fileName + ' · ' + hit.point.startSeconds.toFixed(1) + ' s · '
+    + hit.track.bandsHz.map(([lo, hi], i) => lo + '–' + hi + ' Hz ' + (hit.point.levelsDbfs[i] ?? 'unavailable')).join(' · ') + ' dBFS';
+});
+
+$('band-png').addEventListener('click', () => {
+  const fileName = report.fileName;
+  $('band-graph').toBlob(blob => {
+    if (blob) download(blob, '-band-timeline.png', 'image/png', fileName);
+  }, 'image/png');
+});
+$('band-csv').addEventListener('click', () => download(bandTimelineCsv(bandTracks()), '-band-timeline.csv', 'text/csv'));
+
+$('band-files').addEventListener('change', async event => {
+  const control = event.currentTarget;
+  const files = [...control.files];
+  control.value = '';
+  if (!report || !files.length) return;
+  const id = loadId, capacity = 5 - bandReferences.length;
+  const failures = [];
+  control.disabled = true;
+  for (const file of files.slice(0, capacity)) {
+    if (id !== loadId) return;
+    $('band-status').textContent = 'Measuring ' + file.name + '…';
+    let context;
+    try {
+      if (!file.size || file.size > MAX_BYTES) throw new Error('Choose a nonempty file under 150 MB.');
+      context = new AudioContext({sampleRate: 44100});
+      const audio = await context.decodeAudioData(await file.arrayBuffer());
+      if (id !== loadId) return;
+      if (audio.duration > MAX_SECONDS || audio.length * audio.numberOfChannels > MAX_SAMPLES) {
+        throw new Error('This file exceeds the decoded audio limit.');
+      }
+      const channels = Array.from({length: audio.numberOfChannels}, (_, i) => audio.getChannelData(i).slice());
+      const timeline = await new Promise((resolve, reject) => {
+        const job = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'});
+        const finish = (error, result) => {
+          job.terminate();
+          cancelBandJob = null;
+          if (error) reject(error);
+          else resolve(result);
+        };
+        cancelBandJob = () => finish(null, null);
+        job.onmessage = ({data}) => finish(data.error ? new Error(data.error) : null, data.bandTimeline);
+        job.onerror = () => finish(new Error('The analysis worker stopped.'));
+        try {
+          job.postMessage({bandComparison: true, channels, rate: audio.sampleRate}, channels.map(channel => channel.buffer));
+        } catch (error) {
+          finish(error);
+        }
+      });
+      if (id !== loadId) return;
+      bandReferences.push({...timeline, fileName: file.name});
+      renderBandChart();
+    } catch (error) {
+      if (id !== loadId) return;
+      failures.push(file.name + ': ' + (error.name === 'EncodingError' ? 'This browser could not decode the file.' : error.message));
+    } finally {
+      await context?.close().catch(() => {});
+    }
+  }
+  if (id !== loadId) return;
+  control.disabled = false;
+  $('band-status').textContent = [
+    files.length > capacity ? 'The chart supports five comparison tracks. Remove a track to add another.' : '',
+    ...failures,
+  ].filter(Boolean).join(' ');
+});
+
+function bandBrief(seconds) {
+  const tracks = bandTracks();
+  const lines = ['', '## Absolute frequency-band levels'];
+  if (seconds !== null) {
+    const point = report.bandTimeline.points[Math.min(report.bandTimeline.points.length - 1, Math.floor(seconds / report.bandTimeline.intervalSeconds))];
+    if (point) lines.push('- At ' + point.startSeconds.toFixed(1) + ' s (dBFS): ' + report.bandTimeline.bandsHz
+      .map(([lo, hi], i) => lo + '–' + hi + ' Hz ' + (point.levelsDbfs[i] ?? 'unavailable')).join(', ') + '.');
+    return lines;
+  }
+  lines.push('Absolute dBFS, no per-track normalization. Comparisons use elapsed time from each file’s start.');
+  for (const track of tracks) {
+    lines.push('- ' + track.fileName + ' median levels: ' + track.summary.map(({bandHz, medianDbfs}) =>
+      bandHz.join('–') + ' Hz ' + (medianDbfs === null ? 'unavailable' : medianDbfs + ' dBFS')).join(', ') + '.');
+  }
+  return lines;
+}

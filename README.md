@@ -50,3 +50,9 @@ Apply an optional timed chord chart as lines such as `0 Em` and `2.8 Bm/D`. It t
 Select aligned bass, drum, lead, backing, or other audio in **Analyze aligned stems**. Stem duration must match the mix within a quarter second. The user supplies alignment. Aidio measures stem pitch and energy directly, estimates bass/drum onset offsets, and compares stem levels across repeated passages. Pitch and onsets are estimates, and pitch-class voice-leading calculations describe theoretical triad movements. Two optional pin ratings record your judgments of how good and how catchy a moment sounds. The app does not infer a personal taste score. Audio and charts are handled on-device.
 
 The export's `keyEstimate` identifies the register-balanced key ranking used in the listening studio, brief, and map. It also exposes agreement or disagreement with the legacy power-weighted chroma ranking. The original `tonal` and `harmony` fields remain available. A breakdown needs both a track-relative level deficit and a measured local fall in RMS or low-frequency share.
+
+## Frequency-band comparison
+
+The **Frequency bands over time** panel plots absolute dBFS for 23–65, 65–150, 150–350, 350–2,000, 2,000–4,500, and 4,500–11,000 Hz. Add up to five local comparison files for stacked traces on a common elapsed-time and level scale. Each starts at its own 0:00, with no gain normalization or beat alignment. Select a point to read its levels; selecting the main track seeks playback.
+
+CSV and PNG downloads include all displayed files. Detailed JSON includes the half-second time series under `bandTimeline` and `bandComparisons`, and the brief includes band-level summaries. The chart clips its display at −70 dBFS while data exports retain levels down to −120 dBFS. Levels average channel powers, so opposing stereo channels do not cancel.

@@ -40,6 +40,21 @@
         <section class="panel"><h2>Sections</h2><p>Seek to an estimated change in the track.</p><ol id="sections"></ol></section>
         <section class="panel"><h2>Spectral balance</h2><p>Share of energy across frequency bands.</p><div id="bands"></div></section>
       </div>
+      <section class="panel band-panel">
+        <h2>Frequency bands over time</h2>
+        <p>Absolute band levels in dBFS. Tracks share the same scales and start at their own 0:00.</p>
+        <div class="band-controls">
+          <label>Compare audio files <input id="band-files" type="file" multiple accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm"></label>
+          <button id="band-png" type="button">Download band chart (PNG)</button>
+          <button id="band-csv" type="button">Download band data (CSV)</button>
+        </div>
+        <p id="band-status" role="status"></p>
+        <ul id="band-references"></ul>
+        <div class="band-scroll" tabindex="0" aria-label="Scrollable frequency band graph">
+          <canvas id="band-graph" role="img" aria-label="Six frequency-band level traces over elapsed time for each track"></canvas>
+        </div>
+        <p id="band-reading">Select a point in the graph to read exact levels. Selecting the main track also seeks playback.</p>
+      </section>
       <section class="panel analysis-layers">
         <h2>Analysis layers</h2>
         <div id="layers"></div>

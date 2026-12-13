@@ -13,3 +13,12 @@
 .analysis-layers input,.analysis-layers textarea,.analysis-layers select,.pin-ratings select{max-width:100%;padding:6px;color:inherit;background:#202328;border:1px solid #4a4d53;border-radius:6px;font:inherit}
 .analysis-layers form button{justify-self:start}
 .pin-ratings{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:.84rem}
+
+.band-panel{margin:12px 0}
+.band-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+.band-controls label{display:grid;gap:6px;min-width:0}
+.band-controls input{max-width:100%;font:inherit;color:var(--muted)}
+.band-controls input::file-selector-button{margin-right:8px;padding:7px;background:#202328;color:inherit;border:1px solid #4a4d53;border-radius:6px}
+.band-scroll{overflow-x:auto;max-width:100%;border-radius:8px}
+.band-scroll canvas{display:block;width:100%;min-width:760px;height:auto;cursor:crosshair}
+#band-status:empty,#band-references:empty{display:none}
