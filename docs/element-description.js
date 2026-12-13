@@ -165,6 +165,8 @@ export function elementsMarkdown(elements, time = null) {
   return ['# Element Identifier', '', '## Element coverage', '', ...coverageLines(elements.coverage).map(line => '- ' + line), '',
     '## Element timeline', '', 'Attacks per second by detected section.', '', ...table, '',
     elements.sections.map(section => 'S' + section.id + ' ' + timeLabel(section.startSeconds)).join(' · '), '',
+    ...(elements.dropPhrases?.length ? ['## What the bass does in the drops', '',
+      ...dropPhraseLines(elements, time).map(line => '- ' + line), ''] : []),
     '## Boundary evidence', '', ...arrangementLines(elements, time, Infinity).map(line => '- ' + line), '',
     ...(elements.comparison.length ? ['## Element comparison', '', ...comparisonLines(elements).map(line => '- ' + line), ''] : []),
     ...sections.flatMap(section => ['## ' + section.title, '', ...section.lines.map(line => '- ' + line), '']),
@@ -173,4 +175,28 @@ export function elementsMarkdown(elements, time = null) {
       + timeLabel(grid.firstBeatOffsetSeconds) + '.' : 'Rhythm reference unresolved. Onsets remain available in seconds.',
     ...elements.sources.map(source => '- ' + source.role + ': ' + gridSanityLine(source)), '',
     ...elements.methods.map(method => '- ' + method), ''].join('\n');
+}
+
+export function dropPhraseLines(elements, time = null) {
+  return (elements.dropPhrases ?? []).flatMap(drop => {
+    if (time !== null && (time < drop.startSeconds - 7 || time > drop.endSeconds + 7)) return [];
+    const wobble = drop.strongestWobble;
+    const pattern = drop.callAndResponse;
+    const lines = [];
+    if (wobble) {
+      lines.push('Drop ' + timeLabel(drop.startSeconds) + ' · wobble-bass candidate around '
+        + wobble.startSeconds.toFixed(2) + '–' + timeLabel(wobble.endSeconds) + '. Bass body opens and closes against the sub about '
+        + wobble.bodyToSub.rateHz + ' times/s (' + drop.source + ').');
+    }
+    if (pattern) {
+      const contrast = pattern.contrast;
+      const low = contrast.responseSubDifferenceDb;
+      const body = contrast.responseBodyDifferenceDb;
+      lines.push('Drop ' + timeLabel(drop.startSeconds) + ' · A/B/A/B call-and-response candidate (' + pattern.beatsPerPhrase
+        + ' beats per phrase; ' + elements.dropPhraseTiming + '). ' + pattern.phrases.map(phrase =>
+          phrase.label + ' ' + phrase.startSeconds.toFixed(2) + '–' + timeLabel(phrase.endSeconds)).join(' · ')
+        + '. Response vs. call: ' + signed(low) + ' dB sub, ' + signed(body) + ' dB bass body.');
+    }
+    return lines.length ? lines : ['Drop ' + timeLabel(drop.startSeconds) + ' · no strong wobble or alternating bass-phrase evidence.'];
+  });
 }

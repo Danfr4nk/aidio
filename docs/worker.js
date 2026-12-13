@@ -1,3 +1,4 @@
+import {dropRanges, measureBassMotion} from './drop-phrases.js';
 import {elementTimeline} from './element-timeline.js';
 import {identifyElements} from './elements.js';
 import {measurePunch, profileTransitions} from './production.js';
@@ -18,6 +19,7 @@ self.onmessage = ({data}) => {
     if (data.role) {
       const stem = analyzeStem(data.channels, data.rate, data.role);
       stem.elementMeasurements = identifyElements(data.channels, data.rate, stem);
+      if (data.role === 'bass' && data.dropRanges?.length) stem.bassMotion = measureBassMotion(data.channels, data.rate, data.dropRanges);
       self.postMessage({stem});
       return;
     }
@@ -29,6 +31,7 @@ self.onmessage = ({data}) => {
     report.elementMeasurements = identifyElements(data.channels, data.rate, {
       notes: report.melody.notes, onsets: report.rhythm.onsets,
     });
+    report.dropBassMotion = measureBassMotion(data.channels, data.rate, dropRanges(report));
     self.postMessage({report, map}, [map.minMax.buffer, map.spectrum.buffer]);
   } catch (error) {
     self.postMessage({error: error.message});

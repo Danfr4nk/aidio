@@ -1,6 +1,7 @@
+import {analyzeDropPhrases, dropRanges} from './drop-phrases.js';
 import {compareElements, coverageLines, familyLabel, profileElementEvidence} from './element-timeline.js';
 import {buildElementReport} from './elements.js';
-import {arrangementLines, comparisonLines, describeElements, elementsMarkdown, gridSanityLine} from './element-description.js';
+import {arrangementLines, comparisonLines, describeElements, dropPhraseLines, elementsMarkdown, gridSanityLine} from './element-description.js';
 import {makeZip, safeFileName} from './zip.js';
 import {alignBands, productionCsv, profileTransitions} from './production.js';
 import {drawAlignedBands, drawPunch} from './production-chart.js';
@@ -239,6 +240,8 @@ function brief(includeSections) {
   function overlaps(start, end) {
     return includeSections || (start <= time + 7 && end >= time - 7);
   }
+  const dropNotes = dropPhraseLines(report.elementIdentifier, includeSections ? null : time);
+  if (dropNotes.length) lines.push('', '## What the bass does in the drops', ...dropNotes.map(line => '- ' + line));
   const arrangement = arrangementLines(report.elementIdentifier, includeSections ? null : time);
   if (arrangement.length) lines.push('', '## Arrangement changes', ...arrangement.map(line => '- ' + line));
   if (includeSections && report.elementIdentifier.comparison.length) {
@@ -344,7 +347,7 @@ $('map').addEventListener('click', () => {
 });
 
 function exportReport() {
-  const {elementMeasurements, ...cleanReport} = report;
+  const {elementMeasurements, dropBassMotion, ...cleanReport} = report;
   return {...cleanReport, bandComparisons: bandReferences, alignedComparison: alignment, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
     ...pin, ...musicalPosition(pin.seconds, report.musicalTime),
   }))};
@@ -421,7 +424,7 @@ function renderPins(focusPin) {
 }
 
 function updateLayers() {
-  report.musicLayers = buildMusicLayers(report, chart, stems.map(({elementMeasurements, ...stem}) => stem), chartKey);
+  report.musicLayers = buildMusicLayers(report, chart, stems.map(({elementMeasurements, bassMotion, ...stem}) => stem), chartKey);
   rebuildElementReport();
   const {harmony, pitch, groove, stems: stemLayers, arrangement} = report.musicLayers;
   const sections = [
@@ -570,7 +573,7 @@ $('stem-form').addEventListener('submit', async event => {
     }
     job.onmessage = ({data}) => finish(data);
     job.onerror = () => finish({});
-    job.postMessage({role, rate: decoded.sampleRate, channels}, channels.map(channel => channel.buffer));
+    job.postMessage({role, rate: decoded.sampleRate, channels, dropRanges: role === 'bass' ? dropRanges(report) : undefined}, channels.map(channel => channel.buffer));
   } catch (error) {
     if (id === loadId) {
       stemWorker?.terminate();
@@ -1010,6 +1013,35 @@ function renderElements() {
     ...family.sections.map(section => section.attackCount ? section.densityPerSecond.toFixed(1) : '·'),
   ]));
   table.replaceChildren(thead, tbody);
+  const dropList = $('element-drop-phrases');
+  const cards = data.dropPhrases.flatMap(drop => {
+    if (elementPlayhead !== null && (elementPlayhead < drop.startSeconds - 7 || elementPlayhead > drop.endSeconds + 7)) return [];
+    const card = document.createElement('details'), title = document.createElement('summary');
+    card.open = Boolean(drop.callAndResponse || drop.strongestWobble);
+    title.textContent = 'Drop at ' + drop.startSeconds.toFixed(2) + ' s'
+      + (drop.callAndResponse ? ' · A/B/A/B candidate' : '');
+    const facts = document.createElement('p');
+    facts.textContent = dropPhraseLines({...data, dropPhrases: [drop]}).slice(0, 2).join(' ');
+    card.append(title, facts);
+    if (drop.callAndResponse) {
+      const buttons = document.createElement('div');
+      buttons.className = 'actions';
+      for (const phrase of drop.callAndResponse.phrases) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Play ' + phrase.label + ' at ' + phrase.startSeconds.toFixed(2) + ' s';
+        button.addEventListener('click', () => {
+          audio.currentTime = phrase.startSeconds;
+          audio.play().catch(() => {});
+        });
+        buttons.append(button);
+      }
+      card.append(buttons);
+    }
+    return [card];
+  });
+  dropList.replaceChildren(...cards);
+  $('element-drop-section').hidden = !cards.length;
   $('element-arrangement').replaceChildren(...arrangementLines(data, elementPlayhead).map(item));
   $('element-comparison').hidden = !data.comparison.length;
   $('element-comparison-lines').replaceChildren(...comparisonLines(data).map(item));
@@ -1066,6 +1098,12 @@ function displayTaxonomy(profile) {
 function rebuildElementReport() {
   const base = {...report, transitionProfiles: baseTransitionProfiles};
   const data = buildElementReport(base, stems, elementReference, chart);
+  const bass = stems.find(stem => stem.role === 'bass' && stem.bassMotion);
+  data.dropPhrases = analyzeDropPhrases(report.dropBassMotion, bass && {filename: bass.filename, tracks: bass.bassMotion},
+    elementReference?.bpm ?? report.musicalTime.bpm);
+  data.dropPhraseTiming = elementReference ? 'user-supplied tempo' : report.musicalTime.status === 'estimated'
+    ? 'estimated tempo' : 'tentative tempo candidate';
+  data.methods.push('Drop bass checks use 25 ms updates of 32–145 Hz and 145–640 Hz energy. A recurring body-to-sub ratio is a wobble candidate; with a mix, other instruments may contribute. A/B/A/B compares recurring bass spectral contours on equal-length phrases using the tempo period. It suggests a call and response without identifying a particular synthesizer or processing chain.');
   const original = baseTransitionProfiles.profiles;
   const originalTimes = new Set(original.map(profile => profile.seconds));
   const extra = data.sectionBoundaries.filter(boundary => boundary.classification.type === 'stop_and_slam'
