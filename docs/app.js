@@ -1,3 +1,5 @@
+import {buildElementReport} from './elements.js';
+import {describeElements, elementsMarkdown} from './element-description.js';
 import {makeZip, safeFileName} from './zip.js';
 import {alignBands, productionCsv} from './production.js';
 import {drawAlignedBands, drawPunch} from './production-chart.js';
@@ -16,6 +18,7 @@ let completeReportController;
 let pins = [];
 let bandReferences = [], cancelBandJob = null, alignment = null, alignedReference = null;
 let chart = [], chartKey = '', stems = [], stemWorker = null;
+let elementReference = null, elementPlayhead = null;
 const stamp = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 const MAX_BYTES = 150 * 1024 ** 2;
 const MAX_SECONDS = 20 * 60;
@@ -42,6 +45,10 @@ async function load(file) {
   stemWorker?.terminate();
   stemWorker = null;
   stems = [];
+  elementReference = null;
+  elementPlayhead = null;
+  $('element-grid-form').reset();
+  $('element-grid-status').textContent = '';
   chart = [];
   chartKey = '';
   $('chart-form').reset();
@@ -262,6 +269,10 @@ function brief(includeSections) {
   }
   lines.push(...bandBrief(includeSections ? null : time));
   lines.push(...productionBrief(includeSections ? null : time));
+  lines.push('', '## Element Identifier');
+  for (const section of describeElements(report.elementIdentifier, includeSections ? null : time)) {
+    lines.push('', '### ' + section.title, ...section.lines.slice(0, 7).map(text => '- ' + text));
+  }
   lines.push(...layerBrief(includeSections ? null : time));
   const sharedPins = [...pins].filter(pin => overlaps(pin.seconds, pin.seconds)).sort((a, b) => a.seconds - b.seconds);
   if (sharedPins.length) lines.push('', '## Listening pins', ...sharedPins.map(pin =>
@@ -323,7 +334,8 @@ $('map').addEventListener('click', () => {
 });
 
 function exportReport() {
-  return {...report, bandComparisons: bandReferences, alignedComparison: alignment, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
+  const {elementMeasurements, ...cleanReport} = report;
+  return {...cleanReport, bandComparisons: bandReferences, alignedComparison: alignment, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
     ...pin, ...musicalPosition(pin.seconds, report.musicalTime),
   }))};
 }
@@ -399,7 +411,9 @@ function renderPins(focusPin) {
 }
 
 function updateLayers() {
-  report.musicLayers = buildMusicLayers(report, chart, stems, chartKey);
+  report.musicLayers = buildMusicLayers(report, chart, stems.map(({elementMeasurements, ...stem}) => stem), chartKey);
+  report.elementIdentifier = buildElementReport(report, stems, elementReference, chart);
+  renderElements();
   const {harmony, pitch, groove, stems: stemLayers, arrangement} = report.musicLayers;
   const sections = [
     ['Harmonic loops and voice-leading', [harmony.source,
@@ -884,6 +898,7 @@ $('complete-report').addEventListener('click', async () => {
     const fileName = safeFileName(snapshot.fileName, 'track');
     add('START-HERE.md', brief(true), 'Whole-track listening brief for Sammy.');
     add('listening-moment.md', brief(false), 'Listening context at the playhead when the ZIP was requested.');
+    add('element-identifier.md', elementsMarkdown(snapshot.elementIdentifier), 'Sound description, candidate elements, timing, and evidence.');
     add('data/analysis.json', JSON.stringify(snapshot, null, 2), 'Full analysis, comparison measurements, applied chart, stem results, and pins.');
     add('data/band-timeline.csv', bandTimelineCsv(tracks), 'Absolute frequency-band levels for the mix and comparison tracks.');
     add('data/loudness-punch.csv', punchCsv(snapshot.punchTimeline), 'Time series for short-term LUFS, RMS, sample peak and crest.');
@@ -943,4 +958,63 @@ $('complete-report').addEventListener('click', async () => {
       button.disabled = false;
     }
   }
+});
+
+function renderElements() {
+  const data = report.elementIdentifier;
+  const grid = data.rhythmReference;
+  $('elements-scope').textContent = (elementPlayhead === null ? 'Whole track' : 'Around ' + elementPlayhead.toFixed(2) + ' s')
+    + ' · ' + (grid.status === 'estimated' ? grid.bpm.toFixed(1) + ' BPM (' + grid.source + ')'
+      : 'Beat grid unresolved. You can set a rhythm reference below.');
+  function item(text) {
+    const row = document.createElement('li');
+    row.textContent = text;
+    return row;
+  }
+  $('elements-results').replaceChildren(...describeElements(data, elementPlayhead).map(({title, lines}, index) => {
+    const group = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('ul');
+    group.open = index === 0 || title === 'Production cues';
+    summary.textContent = title;
+    list.append(...lines.map(item));
+    group.append(summary, list);
+    return group;
+  }));
+  $('elements-methods').replaceChildren(...data.methods.map(item));
+}
+
+$('elements-moment').addEventListener('click', () => {
+  if (!report) return;
+  elementPlayhead = audio.currentTime;
+  renderElements();
+});
+$('elements-track').addEventListener('click', () => {
+  if (!report) return;
+  elementPlayhead = null;
+  renderElements();
+});
+$('elements-download').addEventListener('click', () => {
+  if (report) download(elementsMarkdown(report.elementIdentifier), '-element-identifier.md', 'text/markdown');
+});
+$('element-grid-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!report) return;
+  const bpm = $('element-bpm').valueAsNumber, firstBeatOffsetSeconds = $('element-downbeat').valueAsNumber;
+  const beatsPerBar = $('element-meter').valueAsNumber;
+  if (!(bpm >= 20 && bpm <= 400) || !(firstBeatOffsetSeconds >= 0 && firstBeatOffsetSeconds < report.durationSeconds)
+    || !Number.isInteger(beatsPerBar) || beatsPerBar < 1 || beatsPerBar > 16) {
+    $('element-grid-status').textContent = 'Enter a valid tempo, meter, and downbeat within the track.';
+    return;
+  }
+  elementReference = {bpm, firstBeatOffsetSeconds, beatsPerBar, barLengthSeconds: 60 * beatsPerBar / bpm, status: 'estimated'};
+  report.elementIdentifier = buildElementReport(report, stems, elementReference, chart);
+  renderElements();
+  $('element-grid-status').textContent = 'Rhythm reference applied to Element Identifier.';
+});
+$('element-grid-reset').addEventListener('click', () => {
+  if (!report) return;
+  elementReference = null;
+  $('element-grid-form').reset();
+  report.elementIdentifier = buildElementReport(report, stems, null, chart);
+  renderElements();
+  $('element-grid-status').textContent = 'Automatic rhythm reference restored.';
 });

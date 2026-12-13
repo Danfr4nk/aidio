@@ -86,6 +86,29 @@
         <div class="band-scroll" tabindex="0"><canvas id="punch-plot" role="img" aria-label="Short-term LUFS, sample peak, RMS and crest factor over time"></canvas></div>
         <div class="actions"><button id="punch-png" type="button">Download loudness chart (PNG)</button><button id="punch-csv" type="button">Download loudness data (CSV)</button></div>
       </section>
+      <section class="panel analysis-layers" id="element-identifier">
+        <h2>Element Identifier</h2>
+        <p>Read the audible traits at the playhead or across the track. Add a synth, bass, or drum stem below for source-specific evidence.</p>
+        <div class="actions">
+          <button id="elements-moment" type="button">Inspect playhead</button>
+          <button id="elements-track" type="button">Show whole track</button>
+          <button id="elements-download" type="button">Download element report</button>
+        </div>
+        <p id="elements-scope"></p>
+        <div id="elements-results"></div>
+        <details>
+          <summary>Set a rhythm reference</summary>
+          <form id="element-grid-form">
+            <label>BPM <input id="element-bpm" type="number" min="20" max="400" step="any" required></label>
+            <label>First downbeat (seconds) <input id="element-downbeat" type="number" min="0" step="any" value="0" required></label>
+            <label>Beats per bar <input id="element-meter" type="number" min="1" max="16" step="1" value="4" required></label>
+            <button type="submit">Apply rhythm reference</button>
+            <button id="element-grid-reset" type="button">Use automatic timing</button>
+            <p id="element-grid-status" role="status"></p>
+          </form>
+        </details>
+        <details><summary>How the identifications are made</summary><ul id="elements-methods"></ul></details>
+      </section>
       <section class="panel analysis-layers">
         <h2>Analysis layers</h2>
         <div id="layers"></div>
@@ -104,7 +127,7 @@
           <summary>Analyze aligned stems</summary>
           <form id="stem-form">
             <label>Stem role
-              <select id="stem-role"><option value="lead">Lead</option><option value="backing">Backing vocals</option><option value="bass">Bass</option><option value="drums">Drums</option><option value="other">Other</option></select>
+              <select id="stem-role"><option value="lead">Lead</option><option value="backing">Backing vocals</option><option value="bass">Bass</option><option value="synth">Synth</option><option value="drums">Drums</option><option value="other">Other</option></select>
             </label>
             <label>Stem audio <input id="stem-file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" required></label>
             <p>Use a stem exported from the same track start and duration. Aidio checks duration. Alignment is supplied by you.</p>

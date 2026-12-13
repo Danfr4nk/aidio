@@ -68,3 +68,11 @@ CSV and PNG downloads include all displayed files. Detailed JSON includes the ha
 The detailed JSON includes `alignedComparison`, `transitionProfiles`, and `punchTimeline`. The listening brief includes nearby or whole-track production measurements where applicable. All processing stays in the browser.
 
 **Download complete report for Sammy (ZIP)**, at the bottom of the studio, bundles the listening brief and playhead notes, all available analysis JSON, CSV and charts, the applied timed chart, and the original mix, comparison tracks and stems. Start with `START-HERE.md`. The manifest describes each included file and the source audio names. If an A/B alignment has been applied, its CSV and PNG are included. The ZIP is assembled entirely on-device and contains the audio itself.
+
+## Element Identifier
+
+Use **Element Identifier** for a whole-track description or **Inspect playhead** for evidence near the current position. The report describes measured harmonic shape, note timing and register, periodic pitch/level/brightness movement, drum-like transients, relative accents, patterns, sectional changes, and production cues. A manual BPM, downbeat and meter can supply the rhythm reference when automatic timing is ambiguous.
+
+Use **Analyze aligned stems** to add isolated synth, bass, lead or drums. A drum stem supports attack and decay measurements. A drum stem plus a pitched stem enables a kick-aligned ducking check. Mix and stem results are labeled by source. Waveform families describe spectral resemblance; oscillator models, wavetables, exact samples and effect chains cannot be determined uniquely from a rendered mix.
+
+**Download element report** saves Markdown. Full per-note and per-hit measurements appear under `elementIdentifier` in the JSON. The listening brief summarizes the evidence and the one-click ZIP includes the standalone report. All processing runs on-device.
