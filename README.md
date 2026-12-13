@@ -66,3 +66,5 @@ CSV and PNG downloads include all displayed files. Detailed JSON includes the ha
 **Loudness and punch** plots three-second short-term LUFS and half-second RMS, sample peak, and crest factor. The loudness computation is ungated and uses BS.1770 K-weighting for mono, stereo, quad, and 5.1 layouts. Sample peak excludes intersample overs. PNG and CSV exports are available.
 
 The detailed JSON includes `alignedComparison`, `transitionProfiles`, and `punchTimeline`. The listening brief includes nearby or whole-track production measurements where applicable. All processing stays in the browser.
+
+**Download complete report for Sammy (ZIP)**, at the bottom of the studio, bundles the listening brief and playhead notes, all available analysis JSON, CSV and charts, the applied timed chart, and the original mix, comparison tracks and stems. Start with `START-HERE.md`. The manifest describes each included file and the source audio names. If an A/B alignment has been applied, its CSV and PNG are included. The ZIP is assembled entirely on-device and contains the audio itself.

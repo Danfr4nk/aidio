@@ -1,3 +1,4 @@
+import {makeZip, safeFileName} from './zip.js';
 import {alignBands, productionCsv} from './production.js';
 import {drawAlignedBands, drawPunch} from './production-chart.js';
 import {bandChartPosition, bandTimelineCsv, drawBandChart} from './band-chart.js';
@@ -9,7 +10,9 @@ const $ = id => document.getElementById(id);
 const audio = $('audio');
 const input = $('file');
 const upload = input.closest('label');
-let worker, report, mapData, objectUrl, loadId = 0;
+let worker, report, mapData, objectUrl, mainSource, loadId = 0;
+const audioSources = new WeakMap();
+let completeReportController;
 let pins = [];
 let bandReferences = [], cancelBandJob = null, alignment = null, alignedReference = null;
 let chart = [], chartKey = '', stems = [], stemWorker = null;
@@ -21,6 +24,8 @@ const MAX_SAMPLES = 100_000_000;
 async function load(file) {
   if (!file) return;
   const id = ++loadId;
+  completeReportController?.abort();
+  completeReportController = null;
   cancelBandJob?.();
   bandReferences = [];
   alignment = null;
@@ -44,6 +49,7 @@ async function load(file) {
   $('stem-submit').disabled = false;
   $('chart-status').textContent = '';
   $('stem-status').textContent = '';
+  mainSource = null;
   report = null;
   mapData = null;
   pins = [];
@@ -59,6 +65,8 @@ async function load(file) {
   $('progress').hidden = true;
   $('now').textContent = '';
   $('copied').textContent = '';
+  $('complete-status').textContent = '';
+  $('complete-report').disabled = false;
   if (!file.size || file.size > MAX_BYTES) {
     $('status').textContent = 'Choose a nonempty audio file under 150 MB.';
     return;
@@ -73,6 +81,7 @@ async function load(file) {
     if (decoded.duration > MAX_SECONDS || decoded.length * decoded.numberOfChannels > MAX_SAMPLES) {
       throw new Error('Choose a track up to 20 minutes long with no more than 100 million decoded samples across all channels.');
     }
+    mainSource = file;
     objectUrl = URL.createObjectURL(file);
     audio.src = objectUrl;
     $('track').textContent = file.name;
@@ -529,8 +538,9 @@ $('stem-form').addEventListener('submit', async event => {
         $('stem-status').textContent = data.error || 'Stem analysis stopped.';
         return;
       }
-      stems = [...stems.filter(stem => stem.role !== role || stem.filename !== file.name),
-        {...data.stem, filename: file.name}];
+      const stem = {...data.stem, filename: file.name};
+      audioSources.set(stem, file);
+      stems = [...stems.filter(candidate => candidate.role !== role || candidate.filename !== file.name), stem];
       $('stem-file').value = '';
       updateLayers();
       $('stem-status').textContent = 'Analyzed ' + file.name + '.';
@@ -635,7 +645,9 @@ $('band-files').addEventListener('change', async event => {
         }
       });
       if (id !== loadId) return;
-      bandReferences.push({...timeline, fileName: file.name});
+      const reference = {...timeline, fileName: file.name};
+      audioSources.set(reference, file);
+      bandReferences.push(reference);
       renderBandChart();
     } catch (error) {
       if (id !== loadId) return;
@@ -776,39 +788,41 @@ $('transition-seek').addEventListener('click', () => {
   if (profile) audio.currentTime = profile.seconds;
 });
 
-$('align-csv').addEventListener('click', () => {
-  const {bandsHz, points, mainFileName, referenceFileName, mainAnchorSeconds, referenceAnchorSeconds} = alignment;
+function alignedCsv(aligned) {
+  const {bandsHz, points, mainFileName, referenceFileName, mainAnchorSeconds, referenceAnchorSeconds} = aligned;
   const bands = bandsHz.map(bandColumn);
-  download(productionCsv(['main_track', 'reference_track', 'main_anchor_seconds', 'reference_anchor_seconds',
+  return productionCsv(['main_track', 'reference_track', 'main_anchor_seconds', 'reference_anchor_seconds',
     'relative_start_seconds', 'relative_end_seconds', ...bands.map(band => band + '_delta_dB'),
     ...bands.map(band => band + '_main_dBFS'), ...bands.map(band => band + '_reference_dBFS')],
   points.map(point => [mainFileName, referenceFileName, mainAnchorSeconds, referenceAnchorSeconds, point.startSeconds,
-    point.endSeconds, ...point.differenceDb, ...point.mainLevelsDbfs, ...point.referenceLevelsDbfs])),
-  '-aligned-bands.csv', 'text/csv');
-});
+    point.endSeconds, ...point.differenceDb, ...point.mainLevelsDbfs, ...point.referenceLevelsDbfs]));
+}
+$('align-csv').addEventListener('click', () => download(alignedCsv(alignment), '-aligned-bands.csv', 'text/csv'));
 
-$('transition-csv').addEventListener('click', () => {
-  const {profiles, bandsHz} = report.transitionProfiles;
+function transitionsCsv({profiles, bandsHz}) {
   const fields = ['before', 'after', 'hold'];
   const headers = fields.flatMap(field => [
     field + '_start_seconds', field + '_end_seconds', field + '_rms_dBFS', field + '_sample_peak_dBFS',
     ...bandsHz.map(band => field + '_' + bandColumn(band) + '_dBFS'),
   ]);
-  download(productionCsv(['type', 'seconds', 'rms_jump_dB', ...headers], profiles.map(profile => [
+  return productionCsv(['type', 'seconds', 'rms_jump_dB', ...headers], profiles.map(profile => [
     profile.type, profile.seconds, profile.rmsJumpDb, ...fields.flatMap(field => {
       const window = profile[field];
       return window ? [window.startSeconds, window.endSeconds, window.rmsDbfs, window.samplePeakDbfs, ...window.levelsDbfs]
         : Array(4 + bandsHz.length).fill(null);
     }),
-  ])), '-transitions.csv', 'text/csv');
-});
+  ]));
+}
+$('transition-csv').addEventListener('click', () =>
+  download(transitionsCsv(report.transitionProfiles), '-transitions.csv', 'text/csv'));
 
-$('punch-csv').addEventListener('click', () => {
-  download(productionCsv(['start_seconds', 'end_seconds', 'short_term_LUFS_at_end', 'rms_dBFS', 'sample_peak_dBFS', 'crest_dB'],
-    report.punchTimeline.points.map(point => [
+function punchCsv(timeline) {
+  return productionCsv(['start_seconds', 'end_seconds', 'short_term_LUFS_at_end', 'rms_dBFS', 'sample_peak_dBFS', 'crest_dB'],
+    timeline.points.map(point => [
       point.startSeconds, point.endSeconds, point.shortTermLufs, point.rmsDbfs, point.samplePeakDbfs, point.crestDb,
-    ])), '-loudness-punch.csv', 'text/csv');
-});
+    ]));
+}
+$('punch-csv').addEventListener('click', () => download(punchCsv(report.punchTimeline), '-loudness-punch.csv', 'text/csv'));
 
 function productionBrief(seconds) {
   const lines = ['', '## Production measurements'];
@@ -837,3 +851,96 @@ function productionBrief(seconds) {
   }
   return lines;
 }
+
+function pngFile(canvas) {
+  return new Promise((resolve, reject) => canvas.toBlob(blob => {
+    if (blob) resolve(blob);
+    else reject(new Error('A chart could not be rendered.'));
+  }, 'image/png'));
+}
+
+$('complete-report').addEventListener('click', async () => {
+  if (!report) return;
+  const status = $('complete-status'), button = $('complete-report');
+  if ($('band-files').disabled || $('stem-submit').disabled) {
+    status.textContent = 'Wait for the comparison files or stem to finish analyzing, then try again.';
+    return;
+  }
+
+  const id = loadId;
+  const controller = new AbortController();
+  completeReportController = controller;
+  button.disabled = true;
+  status.textContent = 'Preparing report…';
+  try {
+    const snapshot = exportReport();
+    const tracks = bandTracks();
+    const manifest = [];
+    const files = [];
+    function add(path, data, description) {
+      files.push({path, data});
+      manifest.push({path, description, ...(data instanceof File ? {originalFileName: data.name, bytes: data.size} : {})});
+    }
+    const fileName = safeFileName(snapshot.fileName, 'track');
+    add('START-HERE.md', brief(true), 'Whole-track listening brief for Sammy.');
+    add('listening-moment.md', brief(false), 'Listening context at the playhead when the ZIP was requested.');
+    add('data/analysis.json', JSON.stringify(snapshot, null, 2), 'Full analysis, comparison measurements, applied chart, stem results, and pins.');
+    add('data/band-timeline.csv', bandTimelineCsv(tracks), 'Absolute frequency-band levels for the mix and comparison tracks.');
+    add('data/loudness-punch.csv', punchCsv(snapshot.punchTimeline), 'Time series for short-term LUFS, RMS, sample peak and crest.');
+    add('data/transitions.csv', transitionsCsv(snapshot.transitionProfiles), 'Before, after and held measurements for each profiled transition.');
+
+    if (mainSource) add('audio/main/' + safeFileName(mainSource.name), mainSource, 'Original main audio file.');
+    bandReferences.forEach((reference, index) => {
+      const file = audioSources.get(reference);
+      if (file) add('audio/comparisons/' + (index + 1) + '-' + safeFileName(file.name), file, 'Original comparison audio.');
+    });
+    stems.forEach((source, index) => {
+      const file = audioSources.get(source);
+      if (file) add('audio/stems/' + (index + 1) + '-' + source.role + '-' + safeFileName(file.name), file,
+        'Original aligned stem, role ' + source.role + '.');
+    });
+    if (chart.length) {
+      add('data/timed-chord-chart.txt', chart.map(row => row.startSeconds + ' ' + (row.chord ?? 'N')).join('\n') + '\n',
+        'Applied chord input, in seconds. The supplied key, if any, is recorded in analysis.json.');
+    }
+    if (snapshot.alignedComparison) {
+      add('data/aligned-bands.csv', alignedCsv(snapshot.alignedComparison), 'Signed band differences and source levels after A/B alignment.');
+    }
+
+    // Capture every canvas before yielding so editing the session cannot alter this bundle.
+    const charts = [
+      ['charts/listening-map.png', renderListeningMap(snapshot, mapData), 'Waveform, spectrogram, section markers, and pins.'],
+      ['charts/band-timeline.png', $('band-graph'), 'Absolute band levels on shared time and level scales.'],
+      ['charts/loudness-punch.png', $('punch-plot'), 'Short-term loudness, sample levels, and crest factor.'],
+    ];
+    if (snapshot.alignedComparison) charts.push(['charts/aligned-bands.png', $('align-plot'), 'Signed A/B frequency-band differences.']);
+    const images = await Promise.all(charts.map(async ([path, canvas, description]) =>
+      [path, await pngFile(canvas), description]));
+    controller.signal.throwIfAborted();
+    for (const image of images) add(...image);
+
+    const index = '# Report for Sammy\n\nStart with START-HERE.md for the listening brief. Use the charts for a visual overview and data/analysis.json for detailed evidence.\n\n'
+      + manifest.map(({path, description}) => '- `' + path.replaceAll('`', '') + '` · ' + description).join('\n') + '\n';
+    files.unshift({path: 'README.md', data: index}, {
+      path: 'manifest.json', data: JSON.stringify({mainTrack: snapshot.fileName, schemaVersion: snapshot.schemaVersion, files: manifest}, null, 2) + '\n',
+    });
+    let lastPercent = -1;
+    const archive = await makeZip(files, fraction => {
+      const percent = Math.floor(fraction * 100);
+      if (id === loadId && lastPercent !== percent) {
+        lastPercent = percent;
+        status.textContent = 'Assembling ZIP… ' + percent + '%';
+      }
+    }, controller.signal);
+    if (id !== loadId) return;
+    download(archive, '-complete-report-for-sammy.zip', 'application/zip', fileName);
+    status.textContent = 'Complete report downloaded.';
+  } catch (error) {
+    if (id === loadId) status.textContent = 'Could not create the ZIP. ' + error.message;
+  } finally {
+    if (id === loadId) {
+      completeReportController = null;
+      button.disabled = false;
+    }
+  }
+});

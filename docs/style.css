@@ -33,3 +33,6 @@
 .production th:first-child{text-align:left}
 .production .actions{margin-top:10px}
 #align-status:empty{display:none}
+
+.complete-report{margin-top:20px;padding-top:4px;border-top:1px solid var(--line)}
+#complete-status:empty{display:none}
