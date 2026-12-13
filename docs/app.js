@@ -1,7 +1,8 @@
+import {compareElements, coverageLines, familyLabel, profileElementEvidence} from './element-timeline.js';
 import {buildElementReport} from './elements.js';
-import {describeElements, elementsMarkdown} from './element-description.js';
+import {arrangementLines, comparisonLines, describeElements, elementsMarkdown, gridSanityLine} from './element-description.js';
 import {makeZip, safeFileName} from './zip.js';
-import {alignBands, productionCsv} from './production.js';
+import {alignBands, productionCsv, profileTransitions} from './production.js';
 import {drawAlignedBands, drawPunch} from './production-chart.js';
 import {bandChartPosition, bandTimelineCsv, drawBandChart} from './band-chart.js';
 import {buildMusicLayers, parseChart, parsePitch} from './music-layers.js';
@@ -14,6 +15,8 @@ const input = $('file');
 const upload = input.closest('label');
 let worker, report, mapData, objectUrl, mainSource, loadId = 0;
 const audioSources = new WeakMap();
+const comparisonTimelines = new WeakMap();
+let baseTransitionProfiles;
 let completeReportController;
 let pins = [];
 let bandReferences = [], cancelBandJob = null, alignment = null, alignedReference = null;
@@ -117,6 +120,7 @@ async function load(file) {
       }
       report = {...data.report, fileName: file.name};
       mapData = data.map;
+      baseTransitionProfiles = report.transitionProfiles;
       updateLayers();
       $('status').textContent = 'Analysis ready.';
       render();
@@ -224,7 +228,8 @@ function brief(includeSections) {
   const lines = [
     '# Listening brief for Sammy', '',
     'Track: ' + JSON.stringify(fileName) + ' · ' + durationSeconds + ' s',
-    'Tempo ' + musicalTime.status + '. Candidates (periodicity): ' + (tempo || 'unavailable') + '. Any bar grid uses an assumed downbeat.',
+    '', '## Element coverage', ...coverageLines(report.elementIdentifier.coverage).map(line => '- ' + line),
+    '', 'Tempo ' + musicalTime.status + '. Candidates (periodicity): ' + (tempo || 'unavailable') + '. Any bar grid uses an assumed downbeat.',
     'Key ' + keyEstimate.status + ' from register-balanced analysis. Candidates (correlation): ' + (keys || 'unavailable') + '.',
     ...(keyEstimate.comparison === 'disagree' ? [
       'Legacy power-weighted chroma favors ' + keyEstimate.comparisonCandidates[0].label + ' (comparison only).',
@@ -233,6 +238,11 @@ function brief(includeSections) {
   if (!includeSections) lines.push('', 'Playback position: ' + formatTime(time) + ' (' + stamp(time) + '). ' + $('now').textContent);
   function overlaps(start, end) {
     return includeSections || (start <= time + 7 && end >= time - 7);
+  }
+  const arrangement = arrangementLines(report.elementIdentifier, includeSections ? null : time);
+  if (arrangement.length) lines.push('', '## Arrangement changes', ...arrangement.map(line => '- ' + line));
+  if (includeSections && report.elementIdentifier.comparison.length) {
+    lines.push('', '## Element comparison', ...comparisonLines(report.elementIdentifier).map(line => '- ' + line));
   }
   const highlights = events.filter(event => !['entry', 'exit', 'onset_gap'].includes(event.type)
     && overlaps(event.seconds, event.endSeconds ?? event.seconds));
@@ -412,8 +422,7 @@ function renderPins(focusPin) {
 
 function updateLayers() {
   report.musicLayers = buildMusicLayers(report, chart, stems.map(({elementMeasurements, ...stem}) => stem), chartKey);
-  report.elementIdentifier = buildElementReport(report, stems, elementReference, chart);
-  renderElements();
+  rebuildElementReport();
   const {harmony, pitch, groove, stems: stemLayers, arrangement} = report.musicLayers;
   const sections = [
     ['Harmonic loops and voice-leading', [harmony.source,
@@ -590,6 +599,7 @@ function renderBandChart() {
     remove.addEventListener('click', () => {
       bandReferences = bandReferences.filter(track => track !== reference);
       renderBandChart();
+      refreshElementComparisons();
     });
     row.append(document.createTextNode(reference.fileName + ' '), remove);
     return row;
@@ -650,7 +660,7 @@ $('band-files').addEventListener('change', async event => {
           else resolve(result);
         };
         cancelBandJob = () => finish(null, null);
-        job.onmessage = ({data}) => finish(data.error ? new Error(data.error) : null, data.bandTimeline);
+        job.onmessage = ({data}) => finish(data.error ? new Error(data.error) : null, data);
         job.onerror = () => finish(new Error('The analysis worker stopped.'));
         try {
           job.postMessage({bandComparison: true, channels, rate: audio.sampleRate}, channels.map(channel => channel.buffer));
@@ -659,10 +669,12 @@ $('band-files').addEventListener('change', async event => {
         }
       });
       if (id !== loadId) return;
-      const reference = {...timeline, fileName: file.name};
+      const reference = {...timeline.bandTimeline, fileName: file.name};
+      comparisonTimelines.set(reference, timeline.elementTimeline);
       audioSources.set(reference, file);
       bandReferences.push(reference);
       renderBandChart();
+      refreshElementComparisons();
     } catch (error) {
       if (id !== loadId) return;
       failures.push(file.name + ': ' + (error.name === 'EncodingError' ? 'This browser could not decode the file.' : error.message));
@@ -724,7 +736,7 @@ function renderProduction() {
   const select = $('transition-select');
   select.replaceChildren();
   report.transitionProfiles.profiles.forEach((profile, i) =>
-    select.add(new Option(stamp(profile.seconds) + ' · ' + profile.type, String(i))));
+    select.add(new Option(stamp(profile.seconds) + ' · ' + displayTaxonomy(profile), String(i))));
   const available = select.options.length > 0;
   select.disabled = !available;
   $('transition-seek').disabled = !available;
@@ -736,12 +748,19 @@ function renderTransition() {
   const profile = report.transitionProfiles.profiles[Number($('transition-select').value)];
   const table = $('transition-table');
   table.replaceChildren();
+  $('transition-elements').replaceChildren();
   if (!profile) {
     $('transition-summary').textContent = 'No drop or breakdown met the detection thresholds.';
     return;
   }
-  $('transition-summary').textContent = profile.type + ' at ' + profile.seconds.toFixed(2) + ' s'
-    + (profile.rmsJumpDb === null ? '' : ' · RMS change ' + signed(profile.rmsJumpDb) + ' dB');
+  $('transition-summary').textContent = displayTaxonomy(profile) + ' at ' + profile.seconds.toFixed(2) + ' s'
+    + (profile.rmsJumpDb === null ? '' : ' · RMS change ' + signed(profile.rmsJumpDb) + ' dB')
+    + (profile.classification?.reasons.length ? ' · ' + profile.classification.reasons.join(' ') : '');
+  $('transition-elements').replaceChildren(...(profile.elementEvidence ?? []).map(evidence => {
+    const item = document.createElement('li');
+    item.textContent = evidence.label + ' · ' + evidence.densityBefore.toFixed(1) + ' → ' + evidence.densityAfter.toFixed(1) + '/s';
+    return item;
+  }));
   function row(values, header = false) {
     const tr = document.createElement('tr');
     values.forEach((value, index) => {
@@ -787,6 +806,7 @@ $('align-form').addEventListener('submit', event => {
   alignedReference = reference;
   drawAlignedBands($('align-plot'), alignment);
   $('align-result').hidden = false;
+  refreshElementComparisons();
   $('align-status').textContent = 'Main ' + main.toFixed(2) + ' s aligned with ' + reference.fileName + ' at ' + other.toFixed(2) + ' s.';
 });
 
@@ -852,7 +872,7 @@ function productionBrief(seconds) {
     const deltas = report.transitionProfiles.bandsHz.map((band, i) => ({
       band, after: profile.afterMinusBeforeDb?.[i], held: profile.holdMinusBeforeDb?.[i],
     })).filter(item => item.after != null).sort((a, b) => Math.abs(b.after) - Math.abs(a.after)).slice(0, 2);
-    lines.push('- ' + profile.type + ' at ' + profile.seconds.toFixed(2) + ' s · fixed-window RMS Δ ' + signed(profile.rmsJumpDb)
+    lines.push('- ' + displayTaxonomy(profile) + ' at ' + profile.seconds.toFixed(2) + ' s · fixed-window RMS Δ ' + signed(profile.rmsJumpDb)
       + ' dB' + deltas.map(({band, after, held}) => ' · ' + band.join('–') + ' Hz ' + signed(after) + ' dB'
         + (held == null ? '' : ' (' + signed(held) + ' dB held)')).join('') + '.');
   }
@@ -971,6 +991,28 @@ function renderElements() {
     row.textContent = text;
     return row;
   }
+  $('elements-coverage').replaceChildren(...coverageLines(data.coverage).map(item), item(gridSanityLine(data.sources[0])));
+  const table = $('element-timeline');
+  const row = (values, header = false) => {
+    const tr = document.createElement('tr');
+    values.forEach((value, i) => {
+      const cell = document.createElement(header || i === 0 ? 'th' : 'td');
+      if (header || i === 0) cell.scope = header ? 'col' : 'row';
+      cell.textContent = value;
+      tr.append(cell);
+    });
+    return tr;
+  };
+  const thead = document.createElement('thead'), tbody = document.createElement('tbody');
+  thead.append(row(['Family / confidence', ...data.sections.map(section => 'S' + section.id + ' · ' + stamp(section.startSeconds))], true));
+  for (const family of data.elements) tbody.append(row([
+    familyLabel(family) + ' · ' + Math.round(family.confidence * 100) + '%',
+    ...family.sections.map(section => section.attackCount ? section.densityPerSecond.toFixed(1) : '·'),
+  ]));
+  table.replaceChildren(thead, tbody);
+  $('element-arrangement').replaceChildren(...arrangementLines(data, elementPlayhead).map(item));
+  $('element-comparison').hidden = !data.comparison.length;
+  $('element-comparison-lines').replaceChildren(...comparisonLines(data).map(item));
   $('elements-results').replaceChildren(...describeElements(data, elementPlayhead).map(({title, lines}, index) => {
     const group = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('ul');
     group.open = index === 0 || title === 'Production cues';
@@ -1006,15 +1048,48 @@ $('element-grid-form').addEventListener('submit', event => {
     return;
   }
   elementReference = {bpm, firstBeatOffsetSeconds, beatsPerBar, barLengthSeconds: 60 * beatsPerBar / bpm, status: 'estimated'};
-  report.elementIdentifier = buildElementReport(report, stems, elementReference, chart);
-  renderElements();
+  rebuildElementReport();
   $('element-grid-status').textContent = 'Rhythm reference applied to Element Identifier.';
 });
 $('element-grid-reset').addEventListener('click', () => {
   if (!report) return;
   elementReference = null;
   $('element-grid-form').reset();
-  report.elementIdentifier = buildElementReport(report, stems, null, chart);
-  renderElements();
+  rebuildElementReport();
   $('element-grid-status').textContent = 'Automatic rhythm reference restored.';
 });
+
+function displayTaxonomy(profile) {
+  return (profile.classification?.type ?? profile.type).replaceAll('_', '-');
+}
+
+function rebuildElementReport() {
+  const base = {...report, transitionProfiles: baseTransitionProfiles};
+  const data = buildElementReport(base, stems, elementReference, chart);
+  const original = baseTransitionProfiles.profiles;
+  const originalTimes = new Set(original.map(profile => profile.seconds));
+  const extra = data.sectionBoundaries.filter(boundary => boundary.classification.type === 'stop_and_slam'
+    && !originalTimes.has(boundary.seconds));
+  // Measure supplemental boundaries without changing any original profile or its windows.
+  const neighbors = [...original, ...extra.map(row => ({seconds: row.seconds, type: 'stop_and_slam'}))]
+    .sort((a, b) => a.seconds - b.seconds);
+  const supplemental = extra.length ? profileTransitions(base, neighbors).profiles.filter(row => row.type === 'stop_and_slam') : [];
+  report.transitionProfiles = {...baseTransitionProfiles, profiles: [...original, ...supplemental]
+    .sort((a, b) => a.seconds - b.seconds)
+    .map(profile => profileElementEvidence(profile, data.sectionBoundaries))};
+  report.elementIdentifier = data;
+  refreshElementComparisons();
+}
+
+function refreshElementComparisons() {
+  const data = report.elementIdentifier;
+  data.comparison = bandReferences.flatMap(reference => {
+    const timeline = comparisonTimelines.get(reference);
+    if (!timeline) return [];
+    return [{
+      mainTrack: report.fileName, referenceTrack: reference.fileName,
+      ...compareElements(data, timeline, reference === alignedReference ? alignment : null, report.durationSeconds, reference.durationSeconds),
+    }];
+  });
+  renderElements();
+}

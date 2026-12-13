@@ -1,3 +1,4 @@
+import {elementTimeline} from './element-timeline.js';
 import {identifyElements} from './elements.js';
 import {measurePunch, profileTransitions} from './production.js';
 import {measureBandTimeline} from './band-timeline.js';
@@ -7,7 +8,11 @@ import {analyze} from './analysis.js';
 self.onmessage = ({data}) => {
   try {
     if (data.bandComparison) {
-      self.postMessage({bandTimeline: measureBandTimeline(data.channels, data.rate)});
+      const bandTimeline = measureBandTimeline(data.channels, data.rate);
+      const report = analyze(data.channels, data.rate);
+      const elements = identifyElements(data.channels, data.rate, {notes: report.melody.notes, onsets: report.rhythm.onsets});
+      const timeline = elementTimeline(elements.hits, elements.pitched, report.sections);
+      self.postMessage({bandTimeline, elementTimeline: timeline});
       return;
     }
     if (data.role) {

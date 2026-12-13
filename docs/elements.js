@@ -1,3 +1,4 @@
+import {checkKickGrid, classificationMargins, elementMethods, elementTimeline, familyLabel, KICK, sectionBoundaries, wireTransitions} from './element-timeline.js';
 import {spectrumSetup} from './spectrum.js';
 import {musicalPosition} from './listening.js';
 
@@ -147,7 +148,7 @@ function pitchedElements(audio, rate, notes, role, fft) {
     result.push({
       startSeconds: rr(note.startSeconds, 3), endSeconds: rr(note.endSeconds, 3), note: note.noteName, midi: note.midi,
       pitchConfidence: rr(note.confidence, 3), analyzedFrames: frames.length, medianPitchOffsetCents: rr(median(frames.map(f => f.cents))),
-      medianBrightnessHz: rr(median(frames.map(f => f.brightness))), harmonicProfile: shape && {...shape,
+      medianLevelDbfs: rr(median(frames.map(f => f.level))), medianBrightnessHz: rr(median(frames.map(f => f.brightness))), harmonicProfile: shape && {...shape,
         // A voice or bass stem can support a spectral resemblance even if its generator was not a synth.
         candidateFamily: isolated || cleanInMix ? shape.candidateFamily : null},
       articulation: duration < .28 ? 'short note' : duration > .75 ? 'held note' : 'medium-length note',
@@ -227,7 +228,7 @@ function transientElements(audio, rate, onsets, role) {
     const changes = lift.map(value => value / total);
     const labels = classifyHit(changes, shares);
     hits.push({
-      seconds: rr(seconds, 3), candidates: labels, centroidHz: rr(after.centroid, 1),
+      seconds: rr(seconds, 3), candidates: labels, classificationMargins: classificationMargins(changes, shares), centroidHz: rr(after.centroid, 1),
       attackBandShares: shares.map(value => rr(value, 3)), positiveSpectralChangeShares: changes.map(value => rr(value, 3)),
       peakBlockRmsDbfs: rr(max), aboveBaselineDb: rr(max - baseline), timeToPeakBlockMs: peakAt,
       decay20Ms: role === 'drums' && decayIndex !== -1 ? rr((tail[decayIndex].at - seconds) * 1000, 1) : null,
@@ -330,7 +331,9 @@ function describeSource(raw, time, sections, filename, chords, chartSupplied) {
   }
   const pitchGroups = [...families.values()].sort((a, b) => b.seconds - a.seconds)
     .map(group => ({...group, seconds: rr(group.seconds)}));
-  const pitchRhythm = gridMetrics(pitched.map(note => note.startSeconds), time);
+  const timeline = elementTimeline(hits, pitched, sections);
+  const gridCheck = checkKickGrid(hits, time);
+  const pitchRhythm = gridMetrics(pitched.map(note => note.startSeconds), gridCheck.reference);
   const templates = [...new Set(hits.flatMap(hit => hit.candidates))];
   const drums = templates.map(label => {
     const group = hits.filter(hit => hit.candidates.includes(label));
@@ -339,12 +342,13 @@ function describeSource(raw, time, sections, filename, chords, chartSupplied) {
     const decayLabel = decay === null ? '' : decay < 90 ? ', short tail' : ', sustained tail';
     const audioDescription = (centroid < 180 ? 'sub/bass-focused' : centroid < 650 ? 'low-mid body'
       : centroid < 2600 ? 'mid-focused attack' : 'bright, high-frequency attack') + decayLabel;
-    return {label, audioDescription, hitCount: group.length, medianCentroidHz: rr(centroid, 1),
+    const family = timeline.elements.find(item => item.family === label);
+    return {label, confidence: family.confidence, displayLabel: familyLabel(family), audioDescription, hitCount: group.length, medianCentroidHz: rr(centroid, 1),
       medianAttackMs: median(group.map(hit => hit.timeToPeakBlockMs)),
       medianDecay20Ms: decay, measuredDecayCount: group.filter(hit => hit.decay20Ms !== null).length,
       accents: group.flatMap(hit => hit.accents?.filter(accent => accent.family === label)
         .map(accent => ({seconds: hit.seconds, ...accent})) ?? []),
-      grid: gridMetrics(group.map(hit => hit.seconds), time)};
+      grid: {...gridMetrics(group.map(hit => hit.seconds), gridCheck.reference), sanityStatus: gridCheck.status}};
   });
   const regions = sections.map(section => {
     const seconds = section.endSeconds - section.startSeconds;
@@ -363,13 +367,17 @@ function describeSource(raw, time, sections, filename, chords, chartSupplied) {
       transientCounts: picked};
   });
   return {role: raw.role, fileName: filename, sourceType: raw.role === 'mix' ? 'full mix' : 'user-supplied aligned stem',
-    pitchGroups, pitchRhythm, syncopatedHolds: heldAcrossBeat(pitched, time), pitched, drums, hits, regions};
+    pitchGroups, pitchRhythm: {...pitchRhythm, sanityStatus: gridCheck.status},
+    syncopatedHolds: gridCheck.status === 'kick-aligned' ? heldAcrossBeat(pitched, gridCheck.reference) : null,
+    gridSanity: {status: gridCheck.status, gridOffsetAppliedSeconds: gridCheck.gridOffsetAppliedSeconds,
+      kickOnBeatShare: gridCheck.kickOnBeatShare, kickAttackCount: gridCheck.kickAttackCount},
+    pitched, drums, hits, regions, ...timeline};
 }
 
 function duckingCandidates(stems) {
   const cues = [];
   for (const drums of stems.filter(item => item.role === 'drums')) {
-    const hits = drums.elementMeasurements.hits.filter(hit => hit.candidates.includes('kick-like thump'));
+    const hits = drums.elementMeasurements.hits.filter(hit => hit.candidates.includes(KICK));
     const times = hits.map(hit => hit.seconds);
     for (const other of stems.filter(item => ['bass', 'synth', 'lead', 'other'].includes(item.role))) {
       const envelope = other.elementMeasurements.envelope;
@@ -448,10 +456,14 @@ export function buildElementReport(report, stems, override = null, chart = []) {
       }),
     });
   }
-  return {sources, production, chordContextSource: chartSupplied ? 'applied chord chart' : 'timed chord estimate',
+  const timeline = {elements: sources[0].elements, sections: sources[0].sections, coverage: sources[0].coverage};
+  const boundaries = sectionBoundaries(timeline);
+  wireTransitions(report, {sectionBoundaries: boundaries});
+  return {sources, production, ...timeline, sectionBoundaries: boundaries, comparison: [], chordContextSource: chartSupplied ? 'applied chord chart' : 'timed chord estimate',
     rhythmReference: {source: override ? 'user-supplied' : 'automatic', status: time.status,
       bpm: time.bpm, firstBeatOffsetSeconds: time.firstBeatOffsetSeconds, beatsPerBar: time.beatsPerBar},
     methods: [
+      ...elementMethods,
       'Pitched timbres are measured around predominant-pitch notes. Harmonic templates compare the recorded spectrum to ideal sine, triangle, square and saw spectra. Filtering, distortion, layering, voice and FM can give similar spectra. The original oscillator, wavetable, FM routing, preset and sample identity are unresolved.',
       'Modulation rates are autocorrelation candidates for pitch cents, block RMS and harmonic-window brightness over sufficiently long notes. The rates describe recorded movement; modulation source and routing are unresolved.',
       'Drum families are candidates from pre/post transient spectra and attack-band energy. Mix transients can be pitched or layered. A drum stem supports stronger descriptions and decay measurements. Accents are attacks at least 3 dB above their family median.',

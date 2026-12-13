@@ -76,3 +76,11 @@ Use **Element Identifier** for a whole-track description or **Inspect playhead**
 Use **Analyze aligned stems** to add isolated synth, bass, lead or drums. A drum stem supports attack and decay measurements. A drum stem plus a pitched stem enables a kick-aligned ducking check. Mix and stem results are labeled by source. Waveform families describe spectral resemblance; oscillator models, wavetables, exact samples and effect chains cannot be determined uniquely from a rendered mix.
 
 **Download element report** saves Markdown. Full per-note and per-hit measurements appear under `elementIdentifier` in the JSON. The listening brief summarizes the evidence and the one-click ZIP includes the standalone report. All processing runs on-device.
+
+### Element timeline and comparisons
+
+In Element Identifier, the timeline shows measured attacks per second across every detected section. Family confidence is the fraction of attacks whose existing rules were exceeded by at least 0.08 of band share. Values below 50% are marked weak. The listening brief starts with classified and unclassified coverage. The drum-pattern grid tests four sixteenth-note offsets and reports the offset and kick alignment. Sparse or ambiguous grids are labeled uncertain.
+
+Transition profiles add element evidence and a classification while retaining their original measurement fields and event types. A stop-and-slam annotation needs a local low-band collapse and a simultaneous drop in a drum-family density. Original measurement windows stay intact. Boundary changes also appear in the timeline and brief.
+
+When a comparison track is loaded, the brief and JSON show per-family presence, density and centroid shifts. Applied A/B anchors are used for the selected reference. Otherwise section overlap is approximate and based on fractional track duration. The one-click ZIP retains the same layout and includes these updates in the existing report files.

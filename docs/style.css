@@ -36,3 +36,10 @@
 
 .complete-report{margin-top:20px;padding-top:4px;border-top:1px solid var(--line)}
 #complete-status:empty{display:none}
+
+#element-timeline{border-collapse:collapse;width:max-content;min-width:100%;font-size:.85rem}
+#element-timeline th,#element-timeline td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+#element-timeline th:first-child{position:sticky;left:0;background:var(--panel);text-align:left;max-width:170px}
+#element-timeline caption{text-align:left;color:var(--muted);padding:6px 0}
+#element-identifier h3{font-size:1rem;margin:16px 0 4px}
+#element-arrangement:empty,#transition-elements:empty{display:none}

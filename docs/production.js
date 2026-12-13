@@ -130,8 +130,7 @@ function transitionWindow(report, startSeconds, endSeconds) {
   };
 }
 
-export function profileTransitions(report) {
-  const events = report.events.filter(event => event.type === 'drop' || event.type === 'breakdown');
+export function profileTransitions(report, events = report.events.filter(event => event.type === 'drop' || event.type === 'breakdown')) {
   const profiles = events.map((event, i) => {
     const seconds = event.seconds;
     const before = transitionWindow(report, Math.max(seconds - 2, events[i - 1]?.seconds ?? 0), seconds);

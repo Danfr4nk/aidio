@@ -77,6 +77,7 @@
         <label>Transition <select id="transition-select"></select></label>
         <button id="transition-seek" type="button">Seek to transition</button>
         <p id="transition-summary" role="status"></p>
+        <ul id="transition-elements"></ul>
         <div class="band-scroll" tabindex="0"><table id="transition-table"></table></div>
         <button id="transition-csv" type="button">Download transition profiles (CSV)</button>
       </section>
@@ -94,6 +95,16 @@
           <button id="elements-track" type="button">Show whole track</button>
           <button id="elements-download" type="button">Download element report</button>
         </div>
+        <ul id="elements-coverage" aria-label="Element coverage and grid check"></ul>
+        <div class="band-scroll" tabindex="0" aria-label="Element timeline by section">
+          <table id="element-timeline"><caption>Element timeline · attacks per second</caption></table>
+        </div>
+        <h3>Arrangement changes</h3>
+        <ul id="element-arrangement"></ul>
+        <details id="element-comparison" open hidden>
+          <summary>Element comparison</summary>
+          <ul id="element-comparison-lines"></ul>
+        </details>
         <p id="elements-scope"></p>
         <div id="elements-results"></div>
         <details>
