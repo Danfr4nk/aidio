@@ -56,3 +56,13 @@ The export's `keyEstimate` identifies the register-balanced key ranking used in 
 The **Frequency bands over time** panel plots absolute dBFS for 23–65, 65–150, 150–350, 350–2,000, 2,000–4,500, and 4,500–11,000 Hz. Add up to five local comparison files for stacked traces on a common elapsed-time and level scale. Each starts at its own 0:00, with no gain normalization or beat alignment. Select a point to read its levels; selecting the main track seeks playback.
 
 CSV and PNG downloads include all displayed files. Detailed JSON includes the half-second time series under `bandTimeline` and `bandComparisons`, and the brief includes band-level summaries. The chart clips its display at −70 dBFS while data exports retain levels down to −120 dBFS. Levels average channel powers, so opposing stereo channels do not cancel.
+
+## Production comparison
+
+**Section-aligned A/B** sets a time anchor on the main track and a reference from the frequency-band comparisons. The signed curve shows main minus reference over their common audio, with zero seconds at the chosen anchors. Enter seconds manually or pick a location in each absolute-frequency graph. Alignment is a fixed time offset, with no tempo warping or gain normalization. PNG and CSV exports are available.
+
+**Transition profiles** compare measured band levels and RMS before, after, and later in each detected drop or breakdown. The nominal windows are −2 to 0 seconds, 0 to 2 seconds, and 2 to 6 seconds. Windows are clipped at neighboring profiled transitions and file endpoints. A CSV has the underlying window bounds and measurements.
+
+**Loudness and punch** plots three-second short-term LUFS and half-second RMS, sample peak, and crest factor. The loudness computation is ungated and uses BS.1770 K-weighting for mono, stereo, quad, and 5.1 layouts. Sample peak excludes intersample overs. PNG and CSV exports are available.
+
+The detailed JSON includes `alignedComparison`, `transitionProfiles`, and `punchTimeline`. The listening brief includes nearby or whole-track production measurements where applicable. All processing stays in the browser.

@@ -55,6 +55,37 @@
         </div>
         <p id="band-reading">Select a point in the graph to read exact levels. Selecting the main track also seeks playback.</p>
       </section>
+      <section class="panel band-panel production">
+        <h2>Section-aligned A/B</h2>
+        <p>Add a comparison file above, then enter the time of the same musical moment in each version. The plot shows main track minus reference.</p>
+        <form id="align-form">
+          <label>Reference track <select id="align-reference" required></select></label>
+          <label>Main anchor (seconds) <input id="align-main" type="number" min="0" step="any" value="0" required></label>
+          <label>Reference anchor (seconds) <input id="align-other" type="number" min="0" step="any" value="0" required></label>
+          <button id="align-use-playhead" type="button">Use main playhead</button>
+          <button id="align-submit" type="submit">Align and compare</button>
+        </form>
+        <p id="align-status" role="status"></p>
+        <div id="align-result" hidden>
+          <div class="band-scroll" tabindex="0"><canvas id="align-plot" role="img" aria-label="Signed band differences over aligned time"></canvas></div>
+          <div class="actions"><button id="align-png" type="button">Download aligned chart (PNG)</button><button id="align-csv" type="button">Download aligned differences (CSV)</button></div>
+        </div>
+      </section>
+      <section class="panel band-panel production">
+        <h2>Transition profiles</h2>
+        <p>Compare the two seconds before a detected drop or breakdown with the first two seconds after it, then check what holds from two to six seconds after.</p>
+        <label>Transition <select id="transition-select"></select></label>
+        <button id="transition-seek" type="button">Seek to transition</button>
+        <p id="transition-summary" role="status"></p>
+        <div class="band-scroll" tabindex="0"><table id="transition-table"></table></div>
+        <button id="transition-csv" type="button">Download transition profiles (CSV)</button>
+      </section>
+      <section class="panel band-panel production">
+        <h2>Loudness and punch</h2>
+        <p id="punch-status">Short-term loudness uses a three-second window. RMS, sample peak and crest factor use half-second windows.</p>
+        <div class="band-scroll" tabindex="0"><canvas id="punch-plot" role="img" aria-label="Short-term LUFS, sample peak, RMS and crest factor over time"></canvas></div>
+        <div class="actions"><button id="punch-png" type="button">Download loudness chart (PNG)</button><button id="punch-csv" type="button">Download loudness data (CSV)</button></div>
+      </section>
       <section class="panel analysis-layers">
         <h2>Analysis layers</h2>
         <div id="layers"></div>

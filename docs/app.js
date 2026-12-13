@@ -1,3 +1,5 @@
+import {alignBands, productionCsv} from './production.js';
+import {drawAlignedBands, drawPunch} from './production-chart.js';
 import {bandChartPosition, bandTimelineCsv, drawBandChart} from './band-chart.js';
 import {buildMusicLayers, parseChart, parsePitch} from './music-layers.js';
 import {musicalPosition} from './listening.js';
@@ -9,7 +11,7 @@ const input = $('file');
 const upload = input.closest('label');
 let worker, report, mapData, objectUrl, loadId = 0;
 let pins = [];
-let bandReferences = [], cancelBandJob = null;
+let bandReferences = [], cancelBandJob = null, alignment = null, alignedReference = null;
 let chart = [], chartKey = '', stems = [], stemWorker = null;
 const stamp = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 const MAX_BYTES = 150 * 1024 ** 2;
@@ -21,6 +23,11 @@ async function load(file) {
   const id = ++loadId;
   cancelBandJob?.();
   bandReferences = [];
+  alignment = null;
+  alignedReference = null;
+  $('align-form').reset();
+  $('align-result').hidden = true;
+  $('align-status').textContent = '';
   $('band-files').disabled = false;
   $('band-files').value = '';
   $('band-status').textContent = '';
@@ -98,6 +105,7 @@ async function load(file) {
       $('status').textContent = 'Analysis ready.';
       render();
       renderBandChart();
+      renderProduction();
     };
     worker.onerror = () => {
       if (id !== loadId) return;
@@ -244,6 +252,7 @@ function brief(includeSections) {
       '- ' + formatTime(phrase.startSeconds) + ' · ' + phrase.description));
   }
   lines.push(...bandBrief(includeSections ? null : time));
+  lines.push(...productionBrief(includeSections ? null : time));
   lines.push(...layerBrief(includeSections ? null : time));
   const sharedPins = [...pins].filter(pin => overlaps(pin.seconds, pin.seconds)).sort((a, b) => a.seconds - b.seconds);
   if (sharedPins.length) lines.push('', '## Listening pins', ...sharedPins.map(pin =>
@@ -305,7 +314,7 @@ $('map').addEventListener('click', () => {
 });
 
 function exportReport() {
-  return {...report, bandComparisons: bandReferences, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
+  return {...report, bandComparisons: bandReferences, alignedComparison: alignment, pins: [...pins].sort((a, b) => a.seconds - b.seconds).map(pin => ({
     ...pin, ...musicalPosition(pin.seconds, report.musicalTime),
   }))};
 }
@@ -548,6 +557,7 @@ function bandTracks() {
 function renderBandChart() {
   drawBandChart($('band-graph'), bandTracks());
   $('band-reading').textContent = 'Select a point in the graph to read exact levels. Selecting the main track also seeks playback.';
+  updateAlignmentReferences();
   $('band-references').replaceChildren(...bandReferences.map(reference => {
     const row = document.createElement('li'), remove = document.createElement('button');
     remove.type = 'button';
@@ -567,7 +577,13 @@ $('band-graph').addEventListener('click', event => {
   const tracks = bandTracks();
   const hit = bandChartPosition(event, $('band-graph'), tracks);
   if (!hit) return;
-  if (hit.track === tracks[0]) audio.currentTime = hit.seconds;
+  if (hit.track === tracks[0]) {
+    audio.currentTime = hit.seconds;
+    $('align-main').value = hit.seconds.toFixed(3);
+  } else {
+    $('align-reference').value = String(bandReferences.indexOf(hit.track));
+    $('align-other').value = hit.seconds.toFixed(3);
+  }
   $('band-reading').textContent = hit.track.fileName + ' · ' + hit.point.startSeconds.toFixed(1) + ' s · '
     + hit.track.bandsHz.map(([lo, hi], i) => lo + '–' + hi + ' Hz ' + (hit.point.levelsDbfs[i] ?? 'unavailable')).join(' · ') + ' dBFS';
 });
@@ -649,6 +665,175 @@ function bandBrief(seconds) {
   for (const track of tracks) {
     lines.push('- ' + track.fileName + ' median levels: ' + track.summary.map(({bandHz, medianDbfs}) =>
       bandHz.join('–') + ' Hz ' + (medianDbfs === null ? 'unavailable' : medianDbfs + ' dBFS')).join(', ') + '.');
+  }
+  return lines;
+}
+
+const bandColumn = ([lo, hi]) => lo + '-' + hi + '_Hz';
+const signed = value => value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(2);
+const numeric = value => value == null ? '—' : value.toFixed(2);
+
+function updateAlignmentReferences() {
+  const select = $('align-reference');
+  const previous = bandReferences[Number(select.value)];
+  select.replaceChildren(new Option(bandReferences.length ? 'Choose a reference' : 'Add a comparison file above', ''));
+  bandReferences.forEach((reference, i) => select.add(new Option(reference.fileName, String(i))));
+  if (alignedReference && !bandReferences.includes(alignedReference)) {
+    alignedReference = null;
+    alignment = null;
+    $('align-result').hidden = true;
+    $('align-status').textContent = 'The aligned reference was removed.';
+  }
+  const selected = alignedReference ?? previous;
+  select.value = selected && bandReferences.includes(selected) ? String(bandReferences.indexOf(selected)) : '';
+  select.disabled = !bandReferences.length;
+  $('align-submit').disabled = !bandReferences.length;
+}
+
+function renderProduction() {
+  const timeline = report.punchTimeline;
+  drawPunch($('punch-plot'), timeline);
+  $('punch-status').textContent = 'Short-term LUFS uses a trailing three-second window. RMS, sample peak and crest factor use half-second windows.'
+    + (timeline.loudnessStatus === 'available' ? '' : ' LUFS unavailable for this file (' + timeline.loudnessStatus + ').');
+  const select = $('transition-select');
+  select.replaceChildren();
+  report.transitionProfiles.profiles.forEach((profile, i) =>
+    select.add(new Option(stamp(profile.seconds) + ' · ' + profile.type, String(i))));
+  const available = select.options.length > 0;
+  select.disabled = !available;
+  $('transition-seek').disabled = !available;
+  $('transition-csv').disabled = !available;
+  renderTransition();
+}
+
+function renderTransition() {
+  const profile = report.transitionProfiles.profiles[Number($('transition-select').value)];
+  const table = $('transition-table');
+  table.replaceChildren();
+  if (!profile) {
+    $('transition-summary').textContent = 'No drop or breakdown met the detection thresholds.';
+    return;
+  }
+  $('transition-summary').textContent = profile.type + ' at ' + profile.seconds.toFixed(2) + ' s'
+    + (profile.rmsJumpDb === null ? '' : ' · RMS change ' + signed(profile.rmsJumpDb) + ' dB');
+  function row(values, header = false) {
+    const tr = document.createElement('tr');
+    values.forEach((value, index) => {
+      const cell = document.createElement(header || index === 0 ? 'th' : 'td');
+      if (header || index === 0) cell.scope = header ? 'col' : 'row';
+      cell.textContent = value;
+      tr.append(cell);
+    });
+    return tr;
+  }
+  const thead = document.createElement('thead'), tbody = document.createElement('tbody');
+  const timing = window => window ? ' · ' + window.startSeconds.toFixed(2) + '–' + window.endSeconds.toFixed(2) + 's' : '';
+  thead.append(row(['Band / level', 'Before dBFS' + timing(profile.before), 'After dBFS' + timing(profile.after),
+    'Held dBFS' + timing(profile.hold), 'After Δ dB', 'Held Δ dB'], true));
+  report.transitionProfiles.bandsHz.forEach(([lo, hi], i) => tbody.append(row([
+    lo + '–' + hi + ' Hz', numeric(profile.before?.levelsDbfs[i]), numeric(profile.after?.levelsDbfs[i]),
+    numeric(profile.hold?.levelsDbfs[i]), signed(profile.afterMinusBeforeDb?.[i]), signed(profile.holdMinusBeforeDb?.[i]),
+  ])));
+  tbody.append(row(['RMS', numeric(profile.before?.rmsDbfs), numeric(profile.after?.rmsDbfs),
+    numeric(profile.hold?.rmsDbfs), signed(profile.rmsJumpDb),
+    signed(profile.hold && profile.before ? profile.hold.rmsDbfs - profile.before.rmsDbfs : null)]));
+  table.append(thead, tbody);
+}
+
+$('align-use-playhead').addEventListener('click', () => { $('align-main').value = audio.currentTime.toFixed(3); });
+$('align-reference').addEventListener('change', () => { $('align-other').value = '0'; });
+$('align-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!report || !$('align-reference').value) return;
+  const reference = bandReferences[Number($('align-reference').value)];
+  const main = $('align-main').valueAsNumber, other = $('align-other').valueAsNumber;
+  if (!reference || !Number.isFinite(main) || !Number.isFinite(other) || main < 0 || other < 0
+    || main >= report.bandTimeline.durationSeconds || other >= reference.durationSeconds) {
+    $('align-status').textContent = 'Choose one anchor within each track.';
+    return;
+  }
+  const candidate = alignBands(report.bandTimeline, reference, main, other);
+  if (!candidate.points.length) {
+    $('align-status').textContent = 'These anchors leave too little overlapping audio.';
+    return;
+  }
+  alignment = {...candidate, mainFileName: report.fileName};
+  alignedReference = reference;
+  drawAlignedBands($('align-plot'), alignment);
+  $('align-result').hidden = false;
+  $('align-status').textContent = 'Main ' + main.toFixed(2) + ' s aligned with ' + reference.fileName + ' at ' + other.toFixed(2) + ' s.';
+});
+
+function exportProductionPng(canvas, suffix) {
+  const name = report.fileName;
+  canvas.toBlob(blob => { if (blob) download(blob, suffix, 'image/png', name); }, 'image/png');
+}
+$('align-png').addEventListener('click', () => exportProductionPng($('align-plot'), '-aligned-bands.png'));
+$('punch-png').addEventListener('click', () => exportProductionPng($('punch-plot'), '-loudness-punch.png'));
+$('transition-select').addEventListener('change', renderTransition);
+$('transition-seek').addEventListener('click', () => {
+  const profile = report.transitionProfiles.profiles[Number($('transition-select').value)];
+  if (profile) audio.currentTime = profile.seconds;
+});
+
+$('align-csv').addEventListener('click', () => {
+  const {bandsHz, points, mainFileName, referenceFileName, mainAnchorSeconds, referenceAnchorSeconds} = alignment;
+  const bands = bandsHz.map(bandColumn);
+  download(productionCsv(['main_track', 'reference_track', 'main_anchor_seconds', 'reference_anchor_seconds',
+    'relative_start_seconds', 'relative_end_seconds', ...bands.map(band => band + '_delta_dB'),
+    ...bands.map(band => band + '_main_dBFS'), ...bands.map(band => band + '_reference_dBFS')],
+  points.map(point => [mainFileName, referenceFileName, mainAnchorSeconds, referenceAnchorSeconds, point.startSeconds,
+    point.endSeconds, ...point.differenceDb, ...point.mainLevelsDbfs, ...point.referenceLevelsDbfs])),
+  '-aligned-bands.csv', 'text/csv');
+});
+
+$('transition-csv').addEventListener('click', () => {
+  const {profiles, bandsHz} = report.transitionProfiles;
+  const fields = ['before', 'after', 'hold'];
+  const headers = fields.flatMap(field => [
+    field + '_start_seconds', field + '_end_seconds', field + '_rms_dBFS', field + '_sample_peak_dBFS',
+    ...bandsHz.map(band => field + '_' + bandColumn(band) + '_dBFS'),
+  ]);
+  download(productionCsv(['type', 'seconds', 'rms_jump_dB', ...headers], profiles.map(profile => [
+    profile.type, profile.seconds, profile.rmsJumpDb, ...fields.flatMap(field => {
+      const window = profile[field];
+      return window ? [window.startSeconds, window.endSeconds, window.rmsDbfs, window.samplePeakDbfs, ...window.levelsDbfs]
+        : Array(4 + bandsHz.length).fill(null);
+    }),
+  ])), '-transitions.csv', 'text/csv');
+});
+
+$('punch-csv').addEventListener('click', () => {
+  download(productionCsv(['start_seconds', 'end_seconds', 'short_term_LUFS_at_end', 'rms_dBFS', 'sample_peak_dBFS', 'crest_dB'],
+    report.punchTimeline.points.map(point => [
+      point.startSeconds, point.endSeconds, point.shortTermLufs, point.rmsDbfs, point.samplePeakDbfs, point.crestDb,
+    ])), '-loudness-punch.csv', 'text/csv');
+});
+
+function productionBrief(seconds) {
+  const lines = ['', '## Production measurements'];
+  const timeline = report.punchTimeline;
+  if (seconds !== null) {
+    const reading = timeline.points.find(row => row.startSeconds <= seconds && row.endSeconds > seconds);
+    if (reading) lines.push('- At ' + reading.startSeconds.toFixed(1) + ' s: ' + numeric(reading.shortTermLufs)
+      + ' LUFS at window end, ' + reading.rmsDbfs + ' dBFS RMS, ' + reading.samplePeakDbfs + ' dBFS sample peak, '
+      + numeric(reading.crestDb) + ' dB crest.');
+  }
+  const transitions = report.transitionProfiles.profiles.filter(row => seconds === null || Math.abs(row.seconds - seconds) < 7);
+  for (const profile of transitions) {
+    const deltas = report.transitionProfiles.bandsHz.map((band, i) => ({
+      band, after: profile.afterMinusBeforeDb?.[i], held: profile.holdMinusBeforeDb?.[i],
+    })).filter(item => item.after != null).sort((a, b) => Math.abs(b.after) - Math.abs(a.after)).slice(0, 2);
+    lines.push('- ' + profile.type + ' at ' + profile.seconds.toFixed(2) + ' s · fixed-window RMS Δ ' + signed(profile.rmsJumpDb)
+      + ' dB' + deltas.map(({band, after, held}) => ' · ' + band.join('–') + ' Hz ' + signed(after) + ' dB'
+        + (held == null ? '' : ' (' + signed(held) + ' dB held)')).join('') + '.');
+  }
+  if (alignment) {
+    const relative = seconds === null ? 0 : seconds - alignment.mainAnchorSeconds;
+    const point = alignment.points.find(row => row.startSeconds <= relative && row.endSeconds > relative);
+    if (point) lines.push('- Aligned against ' + alignment.referenceFileName + ' at ' + relative.toFixed(2)
+      + ' s relative to anchors, main minus reference: ' + alignment.bandsHz
+        .map((band, i) => band.join('–') + ' Hz ' + signed(point.differenceDb[i]) + ' dB').join(', ') + '.');
   }
   return lines;
 }
