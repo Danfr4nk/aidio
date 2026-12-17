@@ -32,7 +32,7 @@ self.onmessage = ({data}) => {
       notes: report.melody.notes, onsets: report.rhythm.onsets,
     });
     report.dropBassMotion = measureBassMotion(data.channels, data.rate, dropRanges(report));
-    self.postMessage({report, map}, [map.minMax.buffer, map.spectrum.buffer]);
+    self.postMessage({report, map}, [map.minMax.buffer, map.spectrum.buffer, map.lab.buffer]);
   } catch (error) {
     self.postMessage({error: error.message});
   }

@@ -86,3 +86,11 @@ Transition profiles add element evidence and a classification while retaining th
 When a comparison track is loaded, the brief and JSON show per-family presence, density and centroid shifts. Applied A/B anchors are used for the selected reference. Otherwise section overlap is approximate and based on fractional track duration. The one-click ZIP retains the same layout and includes these updates in the existing report files.
 
 Under Element Identifier, **What the bass does in the drops** highlights recurring movement between sub and bass-body energy and contrasting phrases that recur A/B/A/B. Use the timestamped phrase buttons to audition each match. This is an additive analysis of already detected drop sections. It favors a supplied aligned bass stem where available and labels full-mix estimates separately. The drawn pattern is a candidate based on the measured spectral contours, so the original sound source or effect can still be uncertain.
+
+## Drop Lab
+
+Choose an audio file or try Night Shift, a locally synthesized 132 BPM example with a known F♯ minor chart and switchable drum score. Choose a bass return or anchor the local 4/4 grid at the playhead. Select any beat in the eight-bar display. The selected bar starts the two-bar loop. Use the range control to hear filtered versions of the mix. The Breakdown view compares the lead-in and entry at the same playback gain. It also shows a sixteenth-note drum estimate, attack timings, and bar changes. Theory plays root-position examples and a changed third. A supplied timed chart takes precedence.
+
+Sound design maps residual band movement to a generated 16-frame wavetable. Each two-bar passage is sampled 32 times per beat. The mean two-beat pulse is removed, then each dB of deviation maps to eight CC74 steps around 64. The kit includes a 2,048-sample-per-frame PCM table, MIDI, rendered example, recipe and measurements. All examples are hypotheses. The transfer does not identify the original device or recover its automation. Filters are not stem separation. The mono analysis can lose out-of-phase material. Hit labels can confuse pitched bass and drums. Local beat refinement tests eighth-note alignment near the original tempo and does not solve half-time ambiguity.
+
+Run the offline regression checks with Node 24 using `node test/drop-lab.mjs`.

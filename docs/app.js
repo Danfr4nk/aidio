@@ -1,3 +1,5 @@
+import {createLab} from './drop-lab.js';
+import {demo} from './drop-sound.js';
 import {analyzeDropPhrases, dropRanges} from './drop-phrases.js';
 import {compareElements, coverageLines, familyLabel, profileElementEvidence} from './element-timeline.js';
 import {buildElementReport} from './elements.js';
@@ -28,8 +30,14 @@ const MAX_BYTES = 150 * 1024 ** 2;
 const MAX_SECONDS = 20 * 60;
 const MAX_SAMPLES = 100_000_000;
 
-async function load(file) {
+const lab=createLab(audio,download);
+$('dl-demo').onclick=()=>{
+  const example=demo();
+  load(example.file,example);
+};
+async function load(file,example=null) {
   if (!file) return;
+  lab.clear();
   const id = ++loadId;
   completeReportController?.abort();
   completeReportController = null;
@@ -122,11 +130,25 @@ async function load(file) {
       report = {...data.report, fileName: file.name};
       mapData = data.map;
       baseTransitionProfiles = report.transitionProfiles;
+      if(example){
+        chart=example.chart;
+        chartKey='F♯ minor';
+        $('chart').value=chart.map(row=>row.startSeconds+' '+row.chord).join('\n');
+        $('chart-key').value=chartKey;
+        $('chart-status').textContent='Known demo score applied.';
+      }
       updateLayers();
       $('status').textContent = 'Analysis ready.';
       render();
       renderBandChart();
       renderProduction();
+      try{
+        lab.init(report,mapData,decoded,example,chart,chartKey);
+        if (example) $('dl-lab').scrollIntoView({block:'start'});
+      }catch(err){
+        console.error(err);
+        $('status').textContent='Studio ready. Drop Lab could not open. '+err.message;
+      }
     };
     worker.onerror = () => {
       if (id !== loadId) return;
@@ -1116,6 +1138,7 @@ function rebuildElementReport() {
     .sort((a, b) => a.seconds - b.seconds)
     .map(profile => profileElementEvidence(profile, data.sectionBoundaries))};
   report.elementIdentifier = data;
+  lab.update(chart,chartKey,elementReference);
   refreshElementComparisons();
 }
 

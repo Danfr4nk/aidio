@@ -6,14 +6,16 @@
   <meta name="theme-color" content="#101113">
   <title>Aidio · Listening studio</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./drop.css">
 </head>
 <body>
   <main>
     <header><a href="./">aidio<span>.</span></a><span>LISTENING STUDIO</span></header>
     <section class="intro">
       <h1>Listen closer<span>.</span></h1>
-      <p>Play a track, explore what’s happening by timestamp, and share the analysis with Sammy.</p>
+      <p>Find the drop. Solo a frequency range, trace the movement and hear the chords one note at a time.</p>
       <label class="upload"><input id="file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm"><strong>Choose an audio file</strong><small>or drop it here · analysis runs on this device</small></label>
+      <button type="button" id="dl-demo">Try Night Shift <span>132 BPM · F♯ minor · built-in demo</span></button>
       <p id="status" role="status"></p>
       <progress id="progress" max="1" hidden aria-label="Analysis progress"></progress>
     </section>
@@ -35,6 +37,88 @@
         <div><small>Key candidate</small><strong id="key"></strong><small id="key-source"></small></div>
         <div><small>Track RMS</small><strong id="level"></strong></div>
         <div><small>Spectral centroid</small><strong id="centroid"></strong></div>
+      </section>
+      <section id="dl-lab" class="panel dl" hidden>
+        <div class="dl-head"><h2>Drop Lab<span>.</span></h2><small>FULL MIX &nbsp; / &nbsp; 4/4 GRID</small></div>
+        <div id="dl-song" aria-label="Song sections"></div>
+        <details><summary>Song structure · explore sections and repeats</summary>
+          <p>Green marks bass-forward sections, blue marks light lows, violet marks a mixed balance and gray marks quiet passages. Section boundaries and repeats are estimates.</p>
+          <div class="dl-list" id="dl-structure"></div>
+        </details>
+        <h3>Bass entrances</h3>
+        <div id="dl-entries" class="dl-row"></div>
+        <div class="dl-row dl-controls">
+          <label>Start (s)<input type="number" id="dl-start" min="0" step=".001"></label>
+          <label>BPM<input type="number" id="dl-tempo" min="30" max="300" step=".01"></label>
+          <button id="dl-anchor">Use playhead</button>
+          <button data-nudge="-1">−1 beat</button><button data-nudge="1">+1 beat</button>
+        </div>
+        <small id="dl-grid-note"></small>
+        <div class="dl-timeline">
+          <div class="dl-axis"><small>Bar</small><span>Sub</span><span>Body</span><span>Presence</span><span>Air</span></div>
+          <div>
+            <div id="dl-bars"></div>
+            <div class="dl-plot"><div id="dl-grid"></div><i id="dl-cursor" hidden></i><i id="dl-highlight"></i></div>
+          </div>
+        </div>
+        <small id="dl-bars-available"></small>
+        <div class="dl-row" id="dl-beats"></div>
+        <div class="dl-player">
+          <div class="dl-row">
+            <button id="dl-play" class="dl-main" data-listen="loop">Loop 2 bars</button>
+            <select id="dl-focus" aria-label="Loop frequency range"><option value="mix">Full mix</option><option value="low">Below 150 Hz</option><option value="mid">150 Hz – 4 kHz</option><option value="top">Above 4 kHz</option></select>
+            <button id="dl-stop">Stop</button>
+            <small id="dl-playing"></small>
+          </div>
+        </div>
+        <div class="dl-tabs"><button data-tab="mix">Breakdown</button><button data-tab="sound">Sound design</button><button data-tab="theory">Theory</button></div>
+        <div data-view="mix">
+          <h3 id="dl-impact"></h3><p id="dl-reason"></p>
+          <div id="dl-stats"></div>
+          <small>Up to one bar before and after the marker · dBFS. The comparison leaves 40 ms before the attack.</small>
+          <div class="dl-row"><button id="dl-lead" data-listen="lead">With lead-in</button><button data-listen="cold">Cold start</button></div>
+          <h3 id="dl-reading"></h3><div id="dl-levels" class="dl-row"></div>
+          <p id="dl-attack"></p>
+          <div class="dl-row"><button data-listen="beat">Hear beat</button><button data-listen="bar">Hear bar</button></div>
+          <h3 id="dl-pattern"></h3>
+          <label id="dl-score-row" hidden><input type="checkbox" id="dl-score"> Show programmed drum pattern</label>
+          <div id="dl-drums"></div><p id="dl-groove"></p>
+          <small id="dl-drum-note"></small>
+          <h3>What changes each bar</h3><small>Largest band change from the previous bar · estimated attacks and chords</small>
+          <div id="dl-log" class="dl-list"></div>
+        </div>
+        <div data-view="sound" hidden>
+          <h3>How to rebuild it</h3>
+          <p id="dl-recipe"></p>
+          <div class="dl-row"><label>Trace a band<select id="dl-band"><option value="0">Sub · 30–90 Hz</option><option value="1">Body · 90–700 Hz</option><option value="2" selected>Presence · 700 Hz–4 kHz</option><option value="3">Air · 4–12 kHz</option></select></label>
+          <label>Example table<select id="dl-wave"><option value="ramp">Sine to bright saw</option><option value="hollow">Sine to hollow</option><option value="fold">Sine to phase modulation</option></select></label></div>
+          <h3 id="dl-origin"></h3>
+          <div class="dl-plot"><div id="dl-contour"></div><i id="dl-scan" hidden></i></div>
+          <small>Suggested wavetable position · 0–127 · eight beats</small>
+          <div id="dl-cycles"></div><small>Five example frames from the generated table</small>
+          <p id="dl-synth-note"></p>
+          <div class="dl-row"><button id="dl-motion" data-listen="motion" class="dl-main">Hear motion</button><button id="dl-flat" data-listen="flat">Hold still</button><button id="dl-match" data-listen="match"></button></div>
+          <small id="dl-similar"></small>
+          <p id="dl-instruction"></p><button id="dl-kit">Download producer kit (.zip)</button>
+          <small>Wavetable WAV, CC74 MIDI, synth render, recipe and measurements</small>
+        </div>
+        <div data-view="theory" hidden>
+          <h3 id="dl-tone"></h3><small id="dl-key"></small>
+          <div class="dl-row"><button id="dl-previous" data-move="-1">Previous beat</button><button data-listen="beat">Hear beat</button><button id="dl-next" data-move="1">Next beat</button></div>
+          <h3 id="dl-harmony"></h3>
+          <div id="dl-piano"></div>
+          <p id="dl-theory"></p>
+          <div class="dl-row"><button data-listen="root">Root</button><button data-listen="arpeggio">One by one</button><button data-listen="chord" class="dl-main">Together</button><button id="dl-opposite" data-listen="opposite">Switch third</button></div>
+          <small>Compare these synthesized chords with the recording by ear. Correct the estimates in Analysis layers below.</small>
+          <h3>Where does the rhythm land?</h3>
+          <p id="dl-rhythm"></p><div id="dl-slots"></div><p id="dl-timing"></p>
+          <div class="dl-row"><button data-listen="count">Count four</button><button data-listen="bar">Hear original bar</button></div>
+        </div>
+        <details><summary>How to read the evidence</summary>
+          <p>Entrances are ranked by sub return, overall lift and early sub strength. A marker may be a fill. Listen and adjust the start. All bars here count from the marker, independently of the main studio. Band powers come from the mono sum at 20 ms intervals. Opposing channels can cancel. Filtered playback still contains overlapping instruments.</p>
+          <p>For motion, each two-bar window is sampled 32 times per beat. Subtracting the average two-beat pattern leaves variation around the pulse. The lab compares this curve against non-overlapping windows aligned to the same grid. Similarity is Pearson correlation, with a display threshold of 0.35. Repeated material and percussion can dominate. A strong match cannot establish the producer’s settings.</p>
+          <p>Examples are synthesized locally. Chord guesses can follow the bass or overtones. A supplied chart takes priority. Drop Lab uses the mix even if stems are loaded elsewhere.</p>
+        </details>
       </section>
       <div class="detail">
         <section class="panel"><h2>Sections</h2><p>Seek to an estimated change in the track.</p><ol id="sections"></ol></section>

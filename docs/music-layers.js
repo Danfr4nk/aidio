@@ -14,7 +14,7 @@ export function parsePitch(label) {
   return pc(NATURALS[match[1]] + accidental[match[2]]);
 }
 
-function parseChord(label) {
+export function parseChord(label) {
   const match = /^([A-G][#♯b♭]?)(m|dim|aug|sus2|sus4)?(?:\/([A-G][#♯b♭]?))?$/.exec(label ?? '');
   if (!match) return null;
   const [, root, suffix = '', bass] = match;
@@ -48,7 +48,7 @@ function voiceLeading(from, to) {
   return {commonPitchClasses, minimumSemitones};
 }
 
-function roman(chord, tonic) {
+export function roman(chord, tonic) {
   const degree = DEGREES[pc(chord.root - tonic)];
   const quality = chord.quality;
   const number = quality === 'm' || quality === 'dim' ? degree.toLowerCase() : degree;

@@ -152,6 +152,9 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   const step = hop / rate, binHz = rate / size;
   const spectrum = spectrumSetup(size);
   const map = includeMap ? createMapData(mono, binHz, size) : null;
+  // Reuse the listening-map FFT. Preserve absolute power, including quiet gaps.
+  const lab = includeMap ? new Float32Array(4 * Math.ceil(count / hop)) : null;
+  const labEdges = [30,90,700,4000,12000].map(hz => Math.ceil(hz / binHz));
   const previous = new Float64Array(size / 2);
   const bandForBin = previous.map((_, i) => BANDS.findIndex((low, j) => i * binHz >= low && i * binHz < BANDS[j + 1]));
   const pitchForBin = previous.map((_, i) => i * binHz >= 50 && i * binHz <= 5000 ? 69 + 12 * Math.log2(i * binHz / 440) : -1);
@@ -181,6 +184,11 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   for (let center = 0, index = 0; center < count; center += hop, index++) {
     const mag = spectrum(mono, center);
     map?.add(center, mag);
+    if (lab) for (let k = 0; k < 4; k++) {
+      let power = 0;
+      for (let i = labEdges[k]; i < Math.min(mag.length, labEdges[k + 1]); i++) power += mag[i] ** 2;
+      lab[index * 4 + k] = db(Math.sqrt(2 * power / (.375 * size * size)));
+    }
     const chroma = Array(12).fill(0), bands = Array(7).fill(0);
     let total = 0, weighted = 0, squareWeighted = 0, rise = 0, logTotal = 0, bins = 0;
     let energy = 0;
@@ -288,5 +296,5 @@ export function analyze(channels, rate, progress = () => {}, includeMap = false)
   const tonal = estimateHarmony(mono, rate, legacy.durationSeconds, spectrumSetup, harmony, frames);
   const report = listeningAnalysis(legacy, notes, harmony, tonal, channelLevels);
   report.mixSidePower = mixSidePower;
-  return includeMap ? {report, map: map.finish()} : report;
+  return includeMap ? {report, map: {...map.finish(), lab, step}} : report;
 }
