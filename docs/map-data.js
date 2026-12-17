@@ -25,6 +25,9 @@ export function createMapData(samples, binHz, fftSize) {
     minMax[column * 2 + 1] = sample;
   }
   const spectrum = new Uint8Array(MAP_WIDTH * SPECTRUM_ROWS);
+  // Keep 96 log-spaced bins at the full 20 ms hop for the 3D viewer.
+  const volume = new Uint8Array(96 * Math.ceil(samples.length/Math.round(binHz*fftSize*.02)));
+  let frame=0;
   const counts = new Uint16Array(MAP_WIDTH);
   const bins = Array.from({length: SPECTRUM_ROWS}, (_, i) => 20 * (16000 / 20) ** (i / (SPECTRUM_ROWS - 1)) / binHz);
 
@@ -39,9 +42,12 @@ export function createMapData(samples, binHz, fftSize) {
         const peak = magnitude[lo] + (magnitude[lo + 1] - magnitude[lo]) * (bin - lo);
         const db = 20 * Math.log10(Math.max(1e-6, peak * 4 / fftSize));
         const code = Math.round(Math.max(0, Math.min(255, (db + 96) * 255 / 96)));
+        const slot=frame*96+(row>>1);
+        volume[slot]=Math.max(volume[slot],code);
         const index = (SPECTRUM_ROWS - row - 1) * MAP_WIDTH + column;
         spectrum[index] = Math.max(spectrum[index], code);
       }
+      frame++;
     },
     finish() {
       // Interpolate unobserved time columns for tracks with fewer FFT frames than pixels.
@@ -57,7 +63,7 @@ export function createMapData(samples, binHz, fftSize) {
         }
         left = right;
       }
-      return {minMax, spectrum};
+      return {minMax, spectrum, volume};
     },
   };
 }

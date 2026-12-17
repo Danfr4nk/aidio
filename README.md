@@ -94,3 +94,9 @@ Choose an audio file or try Night Shift, a locally synthesized 132 BPM example w
 Sound design maps residual band movement to a generated 16-frame wavetable. Each two-bar passage is sampled 32 times per beat. The mean two-beat pulse is removed, then each dB of deviation maps to eight CC74 steps around 64. The kit includes a 2,048-sample-per-frame PCM table, MIDI, rendered example, recipe and measurements. All examples are hypotheses. The transfer does not identify the original device or recover its automation. Filters are not stem separation. The mono analysis can lose out-of-phase material. Hit labels can confuse pitched bass and drums. Local beat refinement tests eighth-note alignment near the original tempo and does not solve half-time ambiguity.
 
 Run the offline regression checks with Node 24 using `node test/drop-lab.mjs`.
+
+## 3D visualizer
+
+Use **Fly through the demo** or select **Open visualizer** in Drop Lab after processing a file. The canvas projects 3D geometry built from 96 logarithmic spectrum bands sampled at the same 20 ms hop as the analyzer. Rift and Tunnel look ahead along the song timeline. Orbit places the current spectrum at the equator with earlier and later frames on either side. Camera movement, colors and particle effects are artistic mappings. Pink marks in the scrubber show candidate bass entries.
+
+Auto switches to Tunnel at a bass entrance, Orbit after four bars, then Rift after eight bars. Choose a scene manually to hold it. Drag to steer, pinch or scroll to zoom, tap the image to hide or restore controls, and use Inspect beat to open the corresponding local passage. Previous and next drop include a three-beat lead-in. The four-bar viewer loop follows the media player and is approximate. Use Drop Lab for audio-buffer loops.

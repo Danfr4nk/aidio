@@ -31,6 +31,10 @@ const MAX_SECONDS = 20 * 60;
 const MAX_SAMPLES = 100_000_000;
 
 const lab=createLab(audio,download);
+$('vf-demo').onclick=()=>{
+  const example=demo();
+  load(example.file,{...example,flight:true});
+};
 $('dl-demo').onclick=()=>{
   const example=demo();
   load(example.file,example);
@@ -144,7 +148,8 @@ async function load(file,example=null) {
       renderProduction();
       try{
         lab.init(report,mapData,decoded,example,chart,chartKey);
-        if (example) $('dl-lab').scrollIntoView({block:'start'});
+        if (example?.flight) lab.fly();
+        else if (example) $('dl-lab').scrollIntoView({block:'start'});
       }catch(err){
         console.error(err);
         $('status').textContent='Studio ready. Drop Lab could not open. '+err.message;

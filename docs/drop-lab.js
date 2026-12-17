@@ -1,3 +1,4 @@
+import {viewer} from './flight.js';
 import {seq,clamp,names,time,refine,indexMix,entries,inspect,relatives} from './drop-engine.js';
 import {table,curve,synth,midi,wav,notes} from './drop-sound.js';
 import {parseChord,parsePitch} from './music-layers.js';
@@ -37,7 +38,18 @@ function patchAdvice(a){
 }
 export function createLab(audio,download){
   let ctx,voice,raf,buffer,ix,a,bpm,start,selected,chart,key,manual=false,demo=false,choice,tab='mix',match,osc,cc,base,pitch;
+  let map;
   const root=$('lab');
+  const flight=viewer(audio,t=>{
+    const prev=choice.filter(x=>x.s<=t).sort((a,b)=>b.s-a.s)[0];
+    const anchor=prev?.s??start;
+    const beat=60/bpm;
+    const s=anchor+Math.floor((t-anchor)/(beat*32))*beat*32;
+    jump(Math.max(0,s));
+    choose(Math.floor((t-start)/beat+.00001));
+    switchTab('mix');
+    $('bars').scrollIntoView({block:'start'});
+  });
   function stop(){
     cancelAnimationFrame(raf);
     if(voice){voice.onended=null;voice.stop();voice.disconnect();voice=null;}
@@ -221,6 +233,7 @@ export function createLab(audio,download){
   }
   function render(){
     stop();
+    flight.set(ix,map,bpm,choice,chart);
     a=inspect(ix,start,bpm,chart,key);
     $('start').value=+start.toFixed(3);
     $('tempo').value=bpm;
@@ -330,10 +343,11 @@ export function createLab(audio,download){
   $('wave').onchange=$('band').onchange=()=>{stop();design();};
   $('focus').onchange=()=>{if(voice?.loop)play('loop',$('play'));};
   return {
-    clear(){stop();ix=buffer=a=null;root.hidden=true;},
-    init(r,map,decoded,example,rows,tonic){
+    fly(){flight.open();},
+    clear(){flight.reset();stop();map=ix=buffer=a=null;root.hidden=true;},
+    init(r,mapData,decoded,example,rows,tonic){
       if(decoded.duration<.2) return;
-      buffer=decoded;ix=indexMix(r,map);chart=rows;key=tonic;demo=!!example;manual=false;$('score').checked=demo;
+      map=mapData;buffer=decoded;ix=indexMix(r,map);chart=rows;key=tonic;demo=!!example;manual=false;$('score').checked=demo;
       bpm=demo?132:clamp(refine(r)||120,30,300);
       choice=getEntries();start=example?.start??choice[0]?.s??0;
       root.hidden=false;switchTab('mix');render();
