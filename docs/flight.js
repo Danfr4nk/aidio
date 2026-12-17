@@ -1,4 +1,4 @@
-import {blackout} from './blackout.js';
+import {blackout} from './blackout.js?v=f87fb5e';
 import {renderer} from './flight-render.js';
 import {clamp,time} from './drop-engine.js';
 

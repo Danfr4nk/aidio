@@ -1,5 +1,5 @@
-import {createLab} from './drop-lab.js';
-import {demo} from './drop-sound.js';
+import {createLab} from './drop-lab.js?v=f87fb5e';
+import {demo} from './drop-sound.js?v=f87fb5e';
 import {analyzeDropPhrases, dropRanges} from './drop-phrases.js';
 import {compareElements, coverageLines, familyLabel, profileElementEvidence} from './element-timeline.js';
 import {buildElementReport} from './elements.js';
