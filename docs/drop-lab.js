@@ -1,6 +1,8 @@
+import {hook,phrase,soften} from './hook.js';
+import {panel} from './hook-panel.js';
 import {viewer} from './flight.js';
 import {seq,clamp,names,time,refine,indexMix,entries,inspect,relatives} from './drop-engine.js';
-import {table,curve,synth,midi,wav,notes} from './drop-sound.js';
+import {solo,table,curve,synth,midi,wav,notes} from './drop-sound.js';
 import {parseChord,parsePitch} from './music-layers.js';
 import {DRUMS} from './element-timeline.js';
 import {makeZip} from './zip.js';
@@ -38,7 +40,7 @@ function patchAdvice(a){
 }
 export function createLab(audio,download){
   let ctx,voice,raf,buffer,ix,a,bpm,start,selected,chart,key,manual=false,demo=false,choice,tab='mix',match,osc,cc,base,pitch;
-  let map;
+  let map,report,p;
   const root=$('lab');
   const flight=viewer(audio,t=>{
     const prev=choice.filter(x=>x.s<=t).sort((a,b)=>b.s-a.s)[0];
@@ -56,6 +58,9 @@ export function createLab(audio,download){
     $('play').textContent='Loop 2 bars';
     $('cursor').hidden=$('scan').hidden=true;
     $('playing').textContent='';
+    $('h-head').hidden=true;
+    $('h-status').textContent='';
+    root.querySelectorAll('.now').forEach(el=>el.classList.remove('now'));
     root.querySelectorAll('.audition').forEach(el=>el.classList.remove('audition'));
   }
   audio.addEventListener('play',stop);
@@ -84,11 +89,39 @@ export function createLab(audio,download){
         data[i]=.14*Math.sin((t<a.beat?1380:880)*Math.PI*2*x)*Math.exp(-x*60);
       }
     }
+    const model=['tone','freeze','shift'].includes(action);
+    const pair=action==='pair'?report.best:null;
+    if(action==='whole'){s=start;e=Math.min(buffer.duration,start+a.beat*32);}
+    if(action==='raw'||action==='soft'){s=p.s;e=s+p.span;}
+    if(action==='bassOn'||action==='bassOff')data=solo(Math.round((base*132/60)/4),action==='bassOn');
+    if(model){
+      const values=action==='shift'?p.cc.slice(-16).concat(p.cc.slice(0,-16)):action==='freeze'?p.cc.map(()=>64):p.cc;
+      data=synth(table('ramp'),values,a.beat,48+lesson().pc);
+    }
     const src=ctx.createBufferSource();
     let node=src;
     if(data){
       const b=ctx.createBuffer(1,data.length,44100);b.copyToChannel(data,0);src.buffer=b;
       s=0;e=b.duration;
+    }else if(action==='soft'||pair){
+      const rate=buffer.sampleRate,n=Math.max(1,Math.round(rate*(pair?two:p.span)));
+      const b=ctx.createBuffer(buffer.numberOfChannels,n*(pair?2:1),rate);
+      for(let k=0;k<buffer.numberOfChannels;k++){
+        const ch=buffer.getChannelData(k),out=b.getChannelData(k);
+        if(pair){
+          [pair.j,pair.i].forEach((j,index)=>{
+            const at=Math.round(report.cuts[j].s*rate);
+            out.set(ch.subarray(at,at+n),index*n);
+            for(let t=0;t<Math.min(180,n);t++){
+              out[index*n+t]*=t/180;out[(index+1)*n-t-1]*=t/180;
+            }
+          });
+        }else{
+          const at=Math.round(p.s*rate);
+          out.set(soften(ch.subarray(at,at+n),rate,p,a.beat));
+        }
+      }
+      src.buffer=b;s=0;e=b.duration;
     }else src.buffer=buffer;
     function filter(type,hz){
       const f=ctx.createBiquadFilter();f.type=type;f.frequency.value=hz;f.Q.value=-3;
@@ -112,9 +145,19 @@ export function createLab(audio,download){
     voice=src;src.onended=()=>{if(voice===src)stop();};
     if(loop)$('play').textContent='Stop loop';
     el.classList.add('audition');
+    let lastCut=-1;
     function tick(){
       if(voice!==src)return;
-      const t=Math.max(0,ctx.currentTime-t0)%duration,current=(data?base:s)+t;
+      const t=Math.max(0,ctx.currentTime-t0)%duration;
+      const current=pair?report.cuts[t<two?pair.j:pair.i].s+t%two:(data||action==='soft'?base:s)+t;
+      const cut=Math.floor((current-start+.00001)/two);
+      if(cut!==lastCut){
+        lastCut=cut;
+        [...$('hook-map').children].forEach((el,j)=>el.classList.toggle('now',onGrid&&j===cut));
+      }
+      $('h-head').hidden=!onGrid||current<base||current>=base+two;
+      $('h-head').style.left=100*(current-base)/two+'%';
+      $('h-status').textContent=(model?'Synth · ':action==='soft'?'Softened mix · ':pair?(t<two?'A · ':'B · '):'')+time(current);
       const pos=(current-start)/(a.beat*32);
       $('cursor').hidden=!onGrid||pos<0||pos>1;
       $('cursor').style.left=100*pos+'%';
@@ -230,6 +273,17 @@ export function createLab(audio,download){
     $('highlight').style.left=selected/32*100+'%';
     $('previous').disabled=selected===0;$('next').disabled=selected===a.beats.length-1;
     teach();design();
+    const bar=Math.floor(selected/4);
+    p=bar%2?phrase(ix,a,bar):report.cuts[bar/2];
+    panel(root,report,p,escape);
+    const demoBeat=(p.s-16*60/132)*132/60;
+    $('actual').hidden=true;
+    if(demo&&Math.abs(bpm-132)<.001&&demoBeat>=-.003&&Math.abs(demoBeat/8-Math.round(demoBeat/8))<.001&&p.full){
+      $('actual').hidden=false;
+      $('cue').textContent='Programmed in Night Shift · The bass changes tone 2, 3, 2, then 4 times across four beats. The pitch holds for the bar. Lock the modulation and listen for what survives. The pitch changes, the pulsing volume and the gap at the end all stay in place.';
+      $('plan').textContent='The demo uses phase modulation. A sine at four times the bass frequency changes the phase of a sine at twice the bass frequency. Move the modulation depth 2, 3, 2 and 4 times per beat in succession. The line above includes the stabs and hats too. Compare it with what was programmed.';
+    }
+    ix.r.dropLab.hook={summary:report.story,match:report.best,phrases:report.cuts.map(({s,title,tip,recipe,peaks,cc})=>({s,title,tip,recipe,peaks,cc}))};
   }
   function render(){
     stop();
@@ -281,6 +335,7 @@ export function createLab(audio,download){
     }
     $('log').innerHTML=text.join('');
     $('bars-available').textContent=n<128?'Partial passage · dim empty columns extend past the audio.':'Select any beat in the grid. Brighter cells carry more energy.';
+    report=hook(ix,a);
     choose(0);
   }
   function jump(s){
@@ -290,7 +345,8 @@ export function createLab(audio,download){
   }
   function getEntries(){
     const list=entries(ix,bpm);
-    return demo?[{s:16*60/132},...list.filter(x=>Math.abs(x.s-16*60/132)>.55)]:list;
+    const s=16*60/132;
+    return demo?[{s},...list.filter(x=>Math.abs(x.s-s)>.55)]:list;
   }
   function setTempo(value){
     bpm=clamp(value,30,300);manual=true;
@@ -318,6 +374,9 @@ export function createLab(audio,download){
     const el=ev.target.closest('button');
     if(!el || !ix) return;
     const d=el.dataset;
+    if('cut' in d){choose(+d.cut*8);play('raw',$('hook-map').children[+d.cut]);}
+    if(el===$('h-stop')){stop();audio.pause();}
+    if(el===$('h-midi'))download(new Blob([midi(p.cc,bpm,48+lesson().pc)]),'-brightness.mid','audio/midi',ix.r.fileName);
     if('entry' in d) jump(choice[+d.entry].s);
     if('mark' in d) jump(+d.mark);
     if('bar' in d) choose(+d.bar*4);

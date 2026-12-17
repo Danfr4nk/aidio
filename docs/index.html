@@ -7,6 +7,7 @@
   <title>Aidio · Listening studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./drop.css">
+  <link rel="stylesheet" href="./hook.css">
   <link rel="stylesheet" href="./flight.css">
 </head>
 <body>
@@ -17,12 +18,13 @@
       <p>Find the drop. Solo a frequency range, trace the movement and hear the chords one note at a time.</p>
       <label class="upload"><input id="file" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm"><strong>Choose an audio file</strong><small>or drop it here · analysis runs on this device</small></label>
       <button type="button" id="dl-demo">Try Night Shift <span>132 BPM · F♯ minor · built-in demo</span></button>
-      <button id="vf-demo" class="vf-open">Fly through the demo <span>3D VISUALIZER</span></button>
+      <button id="vf-demo" class="vf-open">Ride through Night Shift <span>3D VISUALIZER</span></button>
       <p id="status" role="status"></p>
       <progress id="progress" max="1" hidden aria-label="Analysis progress"></progress>
     </section>
     <section id="player" class="panel" hidden>
       <h2 id="track">Track</h2>
+        <button id="vf-open" class="vf-open">Open visualizer <span>3D</span></button>
       <audio id="audio" controls preload="metadata"></audio>
       <label class="seek" for="seek">Analysis timeline <output id="position">0:00</output></label>
       <div class="wave"><canvas id="wave" width="1300" height="150" aria-hidden="true"></canvas><input id="seek" type="range" min="0" max="1" step=".01" value="0"></div>
@@ -42,7 +44,21 @@
       </section>
       <section id="dl-lab" class="panel dl" hidden>
         <div class="dl-head"><h2>Drop Lab<span>.</span></h2><small>FULL MIX &nbsp; / &nbsp; 4/4 GRID</small></div>
-        <button id="vf-open" class="vf-open">Open visualizer <span>3D</span></button>
+
+        <div class="hook">
+          <div class="dl-head"><h3>Inside the hook</h3><button id="dl-h-stop">■ Stop</button></div>
+          <p id="dl-story"></p>
+          <div class="dl-row"><button class="dl-main" id="dl-whole" data-listen="whole">▶ Play passage</button><button id="dl-pair" data-listen="pair"></button></div>
+          <small>Tap a phrase to hear it. A taller line means a brighter tone.</small>
+          <div id="dl-hook-map"></div>
+          <div id="dl-h-line"></div>
+          <div id="dl-h-box"><div id="dl-h-trace"></div><i id="dl-h-head" hidden></i><div class="counts"><span>1</span><span>2</span><span>3</span><span>4</span><span>1</span><span>2</span><span>3</span><span>4</span></div></div>
+          <p id="dl-cue"></p>
+          <div class="dl-row" id="dl-actual" hidden><button data-listen="bassOn">Solo demo bass</button><button data-listen="bassOff">Lock modulation</button></div>
+          <div class="dl-row"><button data-listen="raw">Original</button><button id="dl-soft" data-listen="soft">Soften</button><button data-model data-listen="tone">One note</button><button data-model data-listen="freeze">Freeze</button><button data-model data-listen="shift">Shift</button></div>
+          <small id="dl-h-status"></small><small id="dl-h-caption"></small>
+          <details><summary>Rebuild the movement in Bitwig</summary><p id="dl-plan"></p><small id="dl-h-proof"></small><button id="dl-h-midi" data-model>Save movement MIDI</button><small>Map CC74 to cutoff or wavetable position. The held note is an example. The curve estimates movement across the mix.</small></details>
+        </div>
         <div id="dl-song" aria-label="Song sections"></div>
         <details><summary>Song structure · explore sections and repeats</summary>
           <p>Green marks bass-forward sections, blue marks light lows, violet marks a mixed balance and gray marks quiet passages. Section boundaries and repeats are estimates.</p>
@@ -265,7 +281,7 @@
       <div class="vf-id"><b>aidio<span>.</span></b> <span id="vf-name"></span></div>
       <div class="vf-buttons"><button id="vf-reset">Reset view</button><button id="vf-expand">Full screen</button><button id="vf-close">Close</button></div>
     </div>
-    <div id="vf-mode" class="vf-ui"><button data-scene="-1" aria-pressed="true">Auto</button><button data-scene="0">Rift</button><button data-scene="1">Tunnel</button><button data-scene="2">Orbit</button></div>
+    <div id="vf-mode" class="vf-ui"><button data-scene="3" aria-pressed="true">Ride</button><button data-scene="-1">Auto</button><button data-scene="0">Rift</button><button data-scene="1">Tunnel</button><button data-scene="2">Orbit</button></div>
     <div id="vf-read" class="vf-ui">
       <strong id="vf-event"></strong><span id="vf-detail"></span>
     </div>
@@ -276,7 +292,7 @@
         <button id="vf-play">Play</button>
         <button id="vf-prev">Prev drop</button><button id="vf-next">Next drop</button>
         <button id="vf-loop" aria-pressed="false">Loop 4 bars</button>
-        <button id="vf-palette">Palette</button>
+        <button id="vf-hold">Hold view</button><button id="vf-palette">Palette</button>
         <button id="vf-free" aria-pressed="false">Free camera</button>
         <button id="vf-inspect">Inspect beat</button>
       </div>

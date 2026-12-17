@@ -1,11 +1,12 @@
+import {blackout} from './blackout.js';
 import {renderer} from './flight-render.js';
 import {clamp,time} from './drop-engine.js';
 
 const $=id=>document.getElementById(id);
 export function viewer(audio,inspect){
-  const stage=$('flight'),canvas=$('space'),draw=renderer(canvas),seek=$('vf-seek');
-  const opts={scene:0,palette:0,x:0,y:0,zoom:1,free:false,calm:matchMedia('(prefers-reduced-motion: reduce)').matches};
-  let auto=!opts.calm,data,loop=null,animation,last=-1,tick=0,prior,source,pending=false;
+  const stage=$('flight'),canvas=$('space'),ride=blackout(canvas),draw=renderer(canvas),seek=$('vf-seek');
+  const opts={scene:3,palette:0,x:0,y:0,zoom:1,free:false,calm:matchMedia('(prefers-reduced-motion: reduce)').matches};
+  let auto=false,still=null,form,data,loop=null,animation,last=-1,tick=0,prior,source,pending=false;
   const contacts=new Map();
   function size(){
     if(stage.hidden)return;
@@ -22,6 +23,7 @@ export function viewer(audio,inspect){
   function jump(t){
     setLoop(null);
     audio.currentTime=clamp(t,0,data.duration);
+    if(still!==null)still=audio.currentTime;
     last=-1;
   }
   function run(){
@@ -56,6 +58,7 @@ export function viewer(audio,inspect){
     }
     $('vf-play').textContent=audio.paused?'Play':'Pause';
     if(last===t)return;
+    if(last<0)delete stage.dataset.drawn;
     last=t;
     // Each bass entrance starts a fresh tunnel. The next four bars
     // expand into an orbit, then return to terrain before the next gate.
@@ -64,7 +67,12 @@ export function viewer(audio,inspect){
       const age=prev===undefined?-1:(t-prev)*data.bpm/60;
       opts.scene=age<0||age>=32?0:age<16?1:2;
     }
-    draw(data,t,opts);
+    if(opts.scene===3){
+      if(still===null||!stage.dataset.drawn||stage.dataset.drawn!==String(still)){
+        form=ride(data,still??t,opts);
+        stage.dataset.drawn=String(still);
+      }
+    }else draw(data,t,opts);
     seek.value=t;
     if(stage.classList.contains('vf-clean'))return;
     strip(t);
@@ -76,9 +84,20 @@ export function viewer(audio,inspect){
     $('vf-chord').textContent=c?.chord && (data.chart||c.margin>=.012)?c.chord+(data.chart?'':' ?'):'—';
     $('vf-event').textContent=prev!==undefined && t-prev<2*beat?'BASS ENTRY':next!==undefined&&next-t<beat*16?'ENTRY IN '+Math.max(1,Math.ceil((next-t)/beat-.0001))+' BEATS':'SECTION '+(n?.id||1);
     const bass=data.lab[Math.floor(t/data.step)*4]??-120;
-    $('vf-detail').textContent='SUB   '+Math.round(bass)+' dBFS';
+    $('vf-detail').textContent=opts.scene===3?(still===null?form:'Held at '+time(still)):'SUB   '+Math.round(bass)+' dBFS';
   }
+  const help=$('vf-help').textContent;
+  function controls(){
+    const black=opts.scene===3&&!auto;
+    stage.classList.toggle('black',black);
+    $('vf-hold').hidden=!black;
+    $('vf-hold').setAttribute('aria-pressed',still!==null);
+    $('vf-hold').textContent=still===null?'Hold view':'Ride';
+    $('vf-help').textContent=black?'Bass draws the floor · tones form shells · attacks cut shards · diffuse highs scatter · tap to hide controls':help;
+  }
+  $('vf-hold').onclick=()=>{still=still===null?audio.currentTime:null;last=-1;controls()};
   function reset(){
+    still=null;controls();
     opts.x=opts.y=0;opts.zoom=1;opts.free=false;
     $('vf-free').setAttribute('aria-pressed',false);last=-1;
   }
@@ -93,6 +112,8 @@ export function viewer(audio,inspect){
   function open(){
     if(!data||!stage.hidden)return;
     for(const el of $('vf-mode').children)el.setAttribute('aria-pressed',+el.dataset.scene===(auto?-1:opts.scene));
+    still=opts.calm&&opts.scene===3?audio.currentTime:null;
+    controls();
     source=document.activeElement;
     document.querySelector('main').inert=true;
     document.body.classList.add('vf-lock');stage.hidden=false;
@@ -115,7 +136,7 @@ export function viewer(audio,inspect){
     last=-1;
   };
   $('vf-inspect').onclick=()=>{
-    const t=audio.currentTime;close();inspect(t);
+    const t=still??audio.currentTime;close();inspect(t);
   };
   $('vf-play').onclick=toggle;
   $('vf-close').onclick=close;

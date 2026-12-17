@@ -61,3 +61,12 @@
 @media(max-height:510px) and (max-width:640px){
 #vf-expand,#vf-reset{display:none}
 }
+#flight.black{background:#000;--accent:#fff}
+#flight.black .vf-bottom{background:linear-gradient(transparent,#000a 35%,#000)}
+#flight.black .vf-top{background:linear-gradient(#000b,transparent)}
+#flight.black button:not([aria-pressed=true]):not(#vf-play){background:#070707b8;border-color:#ffffff36}
+#flight.black #vf-detail,#flight.black #vf-chord,#flight.black #vf-help,#flight.black #vf-name{color:#ccc}
+#flight.black #vf-wave{filter:grayscale(1)}
+@media(max-width:840px){#vf-read{top:calc(111px + env(safe-area-inset-top))}#vf-mode{max-width:calc(100% - 24px)}}
+@media(max-width:520px){.vf-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}#flight .vf-controls button{padding:6px 2px;font-size:.78rem}#vf-help{font-size:.71rem;line-height:1.28}#vf-mode button{padding:5px 7px}#flight .vf-bottom{padding-top:25px}}
+@media(max-height:510px){#flight #vf-mode button{padding:4px 6px}#flight .vf-controls{gap:3px}#flight .vf-controls button{font-size:.73rem;padding:4px}}

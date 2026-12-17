@@ -79,11 +79,29 @@ export function notes(pitches,stagger=.19){
   return out;
 }
 
+function bassSample(p,w,bar,depth){
+  const b=w%1,v=w*([2,3,2,4][Math.floor(w)])%1;
+  const mod=depth?(1-Math.cos(tau*v))*.5:.5;
+  const gate=w>3.5&&bar%2?0:Math.min(1,b*3.8)*Math.min(1,(1-b)*14);
+  return gate*(.32*Math.sin(p)+.17*Math.sin(2*p+mod*2.5*Math.sin(4*p)));
+}
+const progression=[[54,57,61],[50,54,57],[57,61,64],[52,56,59]];
+export function solo(bar,depth){
+  const beat=60/132;
+  const data=new Float32Array(Math.round(rate*8*beat));
+  for(let i=0;i<data.length;i++){
+    const q=i/rate/beat,w=q%4,j=bar+Math.floor(q/4);
+    const p=tau*hz(progression[j%4][0]-24)*w*beat;
+    data[i]=bassSample(p,w,j,depth);
+  }
+  return data;
+}
+
 // An original 12-bar example. Keep its known chart separate from estimates.
 export function demo(){
   const beat=60/132,duration=beat*48;
   const data=new Float32Array(Math.round(rate*duration));
-  const progression=[[54,57,61],[50,54,57],[57,61,64],[52,56,59]];
+
   const chart=seq(12,j=>({startSeconds:j*4*beat,endSeconds:(j+1)*4*beat,chord:['F♯m','D','A','E'][j%4]}));
   let seed=129,last=0;
   for(let i=0;i<data.length;i++){
@@ -104,12 +122,8 @@ export function demo(){
       }
       if(!drop) x+=air*.08*(q/16)**3;
       else {
-        const w=(q%4),v=(w*([2,3,2,4][Math.floor(w)]))%1;
-        const mod=(1-Math.cos(tau*v))*.5;
-        const p=tau*hz(chord[0]-24)*(q%4)*beat;
-        const duck=Math.min(1,b*3.8)*Math.min(1,(1-b)*14);
-        const gate=w>3.5 && bar%2 ? 0:duck;
-        x+=gate*(.32*Math.sin(p)+.17*Math.sin(2*p+mod*2.5*Math.sin(4*p)));
+        const w=q%4,p=tau*hz(chord[0]-24)*w*beat;
+        x+=bassSample(p,w,bar,true);
       }
     }
     data[i]=Math.tanh(x*1.3)*.88;
